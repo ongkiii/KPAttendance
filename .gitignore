@@ -1,0 +1,9 @@
+.build/
+build/
+DerivedData/
+.DS_Store
+*.xcuserstate
+xcuserdata/
+KPAttendanceiOS.xcodeproj/project.xcworkspace/xcuserdata/
+__pycache__/
+*.pyc

@@ -1,0 +1,67 @@
+name: KPAttendanceiOS
+options:
+  bundleIdPrefix: com.angkit
+  deploymentTarget:
+    iOS: "17.0"
+  xcodeVersion: "16.0"
+
+packages:
+  KPAttendance:
+    path: .
+
+targets:
+  KPAttendanceiOS:
+    type: application
+    platform: iOS
+    deploymentTarget: "17.0"
+    sources:
+      - path: iOS/App
+      - path: iOS/Shared
+    info:
+      path: iOS/App/Info.plist
+    entitlements:
+      path: iOS/App/KPAttendanceiOS.entitlements
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.angkit.KPAttendance
+        PRODUCT_NAME: KPAttendance
+        MARKETING_VERSION: "1.1.0"
+        CURRENT_PROJECT_VERSION: "1"
+        SWIFT_VERSION: "5.0"
+        TARGETED_DEVICE_FAMILY: "1"
+        GENERATE_INFOPLIST_FILE: NO
+        CODE_SIGNING_ALLOWED: NO
+        CODE_SIGNING_REQUIRED: NO
+        CODE_SIGN_IDENTITY: ""
+    dependencies:
+      - package: KPAttendance
+        product: KPAttendanceCore
+      - target: KPAttendanceWidgets
+        embed: true
+
+  KPAttendanceWidgets:
+    type: app-extension
+    platform: iOS
+    deploymentTarget: "17.0"
+    sources:
+      - path: iOS/Widgets
+      - path: iOS/Shared
+    info:
+      path: iOS/Widgets/Info.plist
+    entitlements:
+      path: iOS/Widgets/KPAttendanceWidgets.entitlements
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.angkit.KPAttendance.widgets
+        PRODUCT_NAME: KPAttendanceWidgets
+        MARKETING_VERSION: "1.1.0"
+        CURRENT_PROJECT_VERSION: "1"
+        SWIFT_VERSION: "5.0"
+        TARGETED_DEVICE_FAMILY: "1"
+        GENERATE_INFOPLIST_FILE: NO
+        CODE_SIGNING_ALLOWED: NO
+        CODE_SIGNING_REQUIRED: NO
+        CODE_SIGN_IDENTITY: ""
+    dependencies:
+      - package: KPAttendance
+        product: KPAttendanceCore

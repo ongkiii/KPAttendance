@@ -1,0 +1,324 @@
+import Foundation
+import Observation
+
+/// Isolated state & persistence for the 28th -> 27th Pay Period (85% target) tracker.
+/// Does not mutate `AttendanceStore`'s selected calendar month or dashboard views.
+@MainActor
+@Observable
+public final class PayPeriodStore {
+    public var selectedPeriod: PayPeriodIdentifier
+    public private(set) var recordsByDate: [String: AttendanceDay] = [:]
+    public private(set) var holidays: [HolidayEntry] = []
+    public private(set) var plannedOverrides: [String: PlannedDayOverride] = [:]
+    public private(set) var thirdSatOverrides: [String: Bool] = [:]
+    public private(set) var halfDayDates: Set<String> = []
+    public var targetPercentage: Double = 85.0 {
+        didSet { persistConfig() }
+    }
+
+    public private(set) var isSyncing: Bool = false
+    public private(set) var lastSyncedAt: Date?
+    public private(set) var errorMessage: String?
+    public private(set) var nextRetryAt: Date?
+
+    @ObservationIgnored private let defaults = UserDefaults.standard
+    @ObservationIgnored private let cache = AttendanceCache()
+    @ObservationIgnored private let keychain = KeychainStore()
+    @ObservationIgnored private var retryTask: Task<Void, Never>?
+    @ObservationIgnored private var retryAttempt: Int = 0
+    private static let retryDelaysSeconds = [5, 15, 30, 60]
+
+    private enum Keys {
+        static let customAndEditedHolidays = "kp.payperiod.holidays.v1"
+        static let plannedOverrides = "kp.payperiod.plannedOverrides.v1"
+        static let thirdSatOverrides = "kp.payperiod.thirdSatOverrides.v1"
+        static let halfDayDates = "kp.payperiod.halfDayDates.v1"
+        static let targetPct = "kp.payperiod.targetPct.v1"
+    }
+
+    public init() {
+        self.selectedPeriod = PayPeriodIdentifier.current()
+        loadPersistedState()
+        loadCachedSnapshotsForPeriod()
+    }
+
+    // MARK: - Computed Evaluation
+
+    public var evaluation: PayPeriodEvaluation {
+        PayPeriodCalculator.evaluate(
+            period: selectedPeriod,
+            recordsByDate: recordsByDate,
+            holidaysByDate: Dictionary(uniqueKeysWithValues: holidays.map { ($0.dateString, $0) }),
+            overridesByDate: plannedOverrides,
+            thirdSatOverrides: thirdSatOverrides,
+            halfDayDates: halfDayDates,
+            targetPercentage: targetPercentage / 100.0,
+            referenceNow: Date()
+        )
+    }
+
+    public var holidaysInSelectedPeriod: [HolidayEntry] {
+        let start = selectedPeriod.startDate
+        let end = selectedPeriod.endDate
+        return holidays.filter { entry in
+            guard let d = HolidayCatalog.dateFormatter.date(from: entry.dateString) else { return false }
+            return d >= start && d <= end
+        }
+    }
+
+    // MARK: - Navigation & Sync
+
+    public func stepPeriod(by delta: Int) {
+        selectedPeriod = selectedPeriod.stepped(by: delta)
+        loadCachedSnapshotsForPeriod()
+    }
+
+    public func jumpToCurrentPeriod() {
+        selectedPeriod = PayPeriodIdentifier.current()
+        loadCachedSnapshotsForPeriod()
+    }
+
+    public var hasCachedBothMonths: Bool {
+        let (sy, sm) = selectedPeriod.startYearMonth
+        return cache.load(year: sy, monthIndex: sm) != nil
+            && cache.load(year: selectedPeriod.endYear, monthIndex: selectedPeriod.endMonth) != nil
+    }
+
+    public func absorbCachedSnapshots() {
+        loadCachedSnapshotsForPeriod()
+    }
+
+    /// Syncs both calendar months that overlap `selectedPeriod` (28th prev month -> 27th end month)
+    /// using the shared `KnowledgeProClient` actor so single-session locks are respected.
+    public func syncPeriod(
+        using client: KnowledgeProClient,
+        releaseSessionAfterSync: Bool
+    ) async {
+        guard let creds = try? keychain.load() else {
+            errorMessage = "Sign in first to sync KnowledgePro records."
+            return
+        }
+        guard !isSyncing else { return }
+
+        retryTask?.cancel()
+        retryTask = nil
+        nextRetryAt = nil
+        isSyncing = true
+        errorMessage = nil
+
+        let (startYear, startMonth) = selectedPeriod.startYearMonth
+        let endYear = selectedPeriod.endYear
+        let endMonth = selectedPeriod.endMonth
+
+        let cal = Calendar.ist
+        let now = Date()
+        let curYear = cal.component(.year, from: now)
+        let curMonth = cal.component(.month, from: now)
+
+        do {
+            let currentSnap = try await client.fetchCurrentMonth(credentials: creds)
+            try? cache.save(currentSnap)
+
+            let startSnap: AttendanceSnapshot
+            if startYear == curYear && startMonth == curMonth {
+                startSnap = currentSnap
+            } else {
+                startSnap = try await client.fetchMonth(year: startYear, monthIndex: startMonth, credentials: creds)
+                try? cache.save(startSnap)
+            }
+
+            let endSnap: AttendanceSnapshot
+            if endYear == curYear && endMonth == curMonth {
+                endSnap = currentSnap
+            } else if endYear == startYear && endMonth == startMonth {
+                endSnap = startSnap
+            } else {
+                endSnap = try await client.fetchMonth(year: endYear, monthIndex: endMonth, credentials: creds)
+                try? cache.save(endSnap)
+            }
+
+            if releaseSessionAfterSync {
+                await client.logoutFromServer()
+            }
+
+            mergeSnapshots([startSnap, endSnap])
+            lastSyncedAt = Date()
+            retryAttempt = 0
+            nextRetryAt = nil
+            errorMessage = nil
+        } catch let kpError as KnowledgeProError {
+            if releaseSessionAfterSync {
+                await client.logoutFromServer()
+            }
+            errorMessage = kpError.localizedDescription
+            if kpError.isRetryableNetworkError {
+                scheduleAutoRetry(using: client, releaseSessionAfterSync: releaseSessionAfterSync)
+            }
+        } catch {
+            if releaseSessionAfterSync {
+                await client.logoutFromServer()
+            }
+            errorMessage = error.localizedDescription
+            scheduleAutoRetry(using: client, releaseSessionAfterSync: releaseSessionAfterSync)
+        }
+
+        isSyncing = false
+    }
+
+    private func scheduleAutoRetry(using client: KnowledgeProClient, releaseSessionAfterSync: Bool) {
+        retryTask?.cancel()
+        let delay = Self.retryDelaysSeconds[min(retryAttempt, Self.retryDelaysSeconds.count - 1)]
+        retryAttempt += 1
+        nextRetryAt = Date().addingTimeInterval(TimeInterval(delay))
+        retryTask = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(delay))
+            guard let self, !Task.isCancelled else { return }
+            self.nextRetryAt = nil
+            await self.syncPeriod(using: client, releaseSessionAfterSync: releaseSessionAfterSync)
+        }
+    }
+
+    // MARK: - Holiday Management
+
+    public func toggleHoliday(dateString: String) {
+        guard let idx = holidays.firstIndex(where: { $0.dateString == dateString }) else { return }
+        guard !holidays[idx].kind.isGuaranteed else { return }
+        holidays[idx].isEnabled.toggle()
+        persistConfig()
+    }
+
+    public func addCustomHoliday(date: Date, name: String) {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        let dateStr = HolidayCatalog.dateFormatter.string(from: date)
+
+        if let idx = holidays.firstIndex(where: { $0.dateString == dateStr }) {
+            guard !holidays[idx].kind.isGuaranteed else { return }
+            holidays[idx] = HolidayEntry(dateString: dateStr, name: trimmed, kind: .custom, isEnabled: true)
+        } else {
+            holidays.append(HolidayEntry(dateString: dateStr, name: trimmed, kind: .custom, isEnabled: true))
+            sortHolidays()
+        }
+        persistConfig()
+    }
+
+    public func removeCustomHoliday(dateString: String) {
+        holidays.removeAll { $0.dateString == dateString && $0.kind == .custom }
+        persistConfig()
+    }
+
+    public func resetHolidaysToGazettedOnly() {
+        var base = HolidayCatalog.defaultEntries()
+        for idx in base.indices where !base[idx].kind.isGuaranteed {
+            base[idx].isEnabled = false
+        }
+        holidays = base
+        persistConfig()
+    }
+
+    public func setPlannedOverride(_ override: PlannedDayOverride, for dateString: String) {
+        if override == .none {
+            plannedOverrides.removeValue(forKey: dateString)
+        } else {
+            plannedOverrides[dateString] = override
+        }
+        persistConfig()
+    }
+
+    public func toggleThirdSaturdayWorking(dateString: String) {
+        let current = thirdSatOverrides[dateString] ?? HolidayCatalog.officialWorkingThirdSaturdays.contains(dateString)
+        thirdSatOverrides[dateString] = !current
+        persistConfig()
+    }
+
+    public func toggleHalfDayCredit(dateString: String) {
+        if halfDayDates.contains(dateString) {
+            halfDayDates.remove(dateString)
+        } else {
+            halfDayDates.insert(dateString)
+        }
+        persistConfig()
+    }
+
+    public func clearPlannedLeaves() {
+        plannedOverrides.removeAll()
+        persistConfig()
+    }
+
+    // MARK: - Private Helpers
+
+    private func loadCachedSnapshotsForPeriod() {
+        let (sy, sm) = selectedPeriod.startYearMonth
+        let startSnap = cache.load(year: sy, monthIndex: sm)
+        let endSnap = cache.load(year: selectedPeriod.endYear, monthIndex: selectedPeriod.endMonth)
+        mergeSnapshots([startSnap, endSnap].compactMap { $0 })
+    }
+
+    private func mergeSnapshots(_ snapshots: [AttendanceSnapshot]) {
+        var updated = recordsByDate
+        for snap in snapshots {
+            for day in snap.days {
+                updated[day.dateString] = day
+            }
+        }
+        recordsByDate = updated
+    }
+
+    private func sortHolidays() {
+        holidays.sort { lhs, rhs in
+            let l = HolidayCatalog.dateFormatter.date(from: lhs.dateString) ?? .distantFuture
+            let r = HolidayCatalog.dateFormatter.date(from: rhs.dateString) ?? .distantFuture
+            return l < r
+        }
+    }
+
+    private func loadPersistedState() {
+        let defaultsList = HolidayCatalog.defaultEntries()
+        if let data = defaults.data(forKey: Keys.customAndEditedHolidays),
+           let saved = try? JSONDecoder().decode([HolidayEntry].self, from: data) {
+            var mergedByDate = Dictionary(uniqueKeysWithValues: defaultsList.map { ($0.dateString, $0) })
+            for item in saved {
+                if let existing = mergedByDate[item.dateString], existing.kind.isGuaranteed {
+                    continue
+                }
+                mergedByDate[item.dateString] = item
+            }
+            holidays = Array(mergedByDate.values)
+            sortHolidays()
+        } else {
+            holidays = defaultsList
+        }
+
+        if let data = defaults.data(forKey: Keys.plannedOverrides),
+           let saved = try? JSONDecoder().decode([String: PlannedDayOverride].self, from: data) {
+            plannedOverrides = saved
+        }
+        if let data = defaults.data(forKey: Keys.thirdSatOverrides),
+           let saved = try? JSONDecoder().decode([String: Bool].self, from: data) {
+            thirdSatOverrides = saved
+        }
+        if let data = defaults.data(forKey: Keys.halfDayDates),
+           let saved = try? JSONDecoder().decode(Set<String>.self, from: data) {
+            halfDayDates = saved
+        }
+        if let pct = defaults.object(forKey: Keys.targetPct) as? Double, pct >= 50 && pct <= 100 {
+            targetPercentage = pct
+        }
+    }
+
+    private func persistConfig() {
+        if let data = try? JSONEncoder().encode(holidays) {
+            defaults.set(data, forKey: Keys.customAndEditedHolidays)
+        }
+        if let data = try? JSONEncoder().encode(plannedOverrides) {
+            defaults.set(data, forKey: Keys.plannedOverrides)
+        }
+        if let data = try? JSONEncoder().encode(thirdSatOverrides) {
+            defaults.set(data, forKey: Keys.thirdSatOverrides)
+        }
+        if let data = try? JSONEncoder().encode(halfDayDates) {
+            defaults.set(data, forKey: Keys.halfDayDates)
+        }
+        defaults.set(targetPercentage, forKey: Keys.targetPct)
+    }
+}

@@ -1,0 +1,507 @@
+import Foundation
+import Testing
+@testable import KPAttendanceCore
+
+@Suite("KPAttendanceCore Tests")
+struct KPAttendanceCoreTests {
+    private func makeISTDate(
+        year: Int,
+        month: Int,
+        day: Int,
+        hour: Int = 0,
+        minute: Int = 0,
+        second: Int = 0
+    ) -> Date {
+        var comps = DateComponents()
+        comps.timeZone = .ist
+        comps.year = year
+        comps.month = month
+        comps.day = day
+        comps.hour = hour
+        comps.minute = minute
+        comps.second = second
+        return Calendar.ist.date(from: comps)!
+    }
+
+    @Test("Weekday 7h, Saturday 4h, Sunday 0h schedule policy")
+    func schedulePolicyWeekdaySaturdaySunday() {
+        let policy = SchedulePolicy.default
+
+        let friday = makeISTDate(year: 2026, month: 12, day: 4)
+        let saturday = makeISTDate(year: 2026, month: 12, day: 5)
+        let sunday = makeISTDate(year: 2026, month: 12, day: 6)
+
+        #expect(policy.targetSeconds(for: friday) == 7 * 3600)
+        #expect(policy.targetSeconds(for: saturday) == 4 * 3600)
+        #expect(policy.targetSeconds(for: sunday) == 0)
+        #expect(policy.isSaturday(saturday))
+        #expect(!policy.isSaturday(friday))
+        #expect(policy.isSunday(sunday))
+    }
+
+    @Test("Form URL encoding escapes @, +, and spaces cleanly")
+    func formURLEncodingPreservesPlusAndAtSafely() {
+        let encoded = KnowledgeProClient.encodeFormURLEncoded([
+            ("userName", "jane.doe"),
+            ("password", "TestPass@123+a b")
+        ])
+        #expect(encoded == "userName=jane.doe&password=TestPass%40123%2Ba+b")
+    }
+
+    @Test("Login / expired session HTML is detected")
+    func loginPageDetection() {
+        let expiredHTML = """
+        <html><body>
+        <form name="loginform" method="post" action="/KnowledgePro/LoginAction.do">
+        <div id="errorMessage">Session has expired, please login again.</div>
+        </form>
+        </body></html>
+        """
+        #expect(AttendanceHTMLParser.isLoginPage(html: expiredHTML))
+        #expect(throws: AttendanceParseError.sessionExpired) {
+            try AttendanceHTMLParser.parseAttendancePage(html: expiredHTML, year: 2026, monthIndex: 12)
+        }
+    }
+
+    @Test("Parses current month HTML with active today row and Saturday 4h target")
+    func parseCurrentMonthHTML() throws {
+        let now = makeISTDate(year: 2026, month: 12, day: 5, hour: 12, minute: 0, second: 0)
+        // Wrap tables inside an outer layout <table> to match live KnowledgePro HTML.
+        // punchInTimeMilliSec = 1796440500000 (05-12-2026 08:45:00 IST) while In Time is 08:21:00.
+        let html = """
+        <html><body>
+        <table width="100%"><tr><td>
+        <table width="100%" cellspacing="1" cellpadding="2">
+          <tbody><tr>
+            <td class="row-odd"><div align="center">Employee Id</div></td>
+            <td class="row-even">1000001</td>
+            <td class="row-odd">Employee Name</td>
+            <td class="row-even">DEMO FACULTY</td>
+            <td class="row-odd">Employee Code</td>
+            <td class="row-even"></td>
+          </tr></tbody>
+        </table>
+        <input type="hidden" id="presentTime" value="1796452200000">
+        <table width="100%" cellspacing="1" cellpadding="2">
+          <tbody>
+            <tr>
+              <td class="row-odd">Attendance Date</td>
+              <td class="row-odd">In Time</td>
+              <td class="row-odd">Out Time</td>
+              <td class="row-odd">Total Hours:</td>
+              <td class="row-odd">  Attendance Status:</td>
+            </tr>
+            <tr>
+              <input type="hidden" name="punchInTimeMilliSec" value="1796440500000" id="BalanceString_0">
+              <td class="row-even">05-12-2026</td>
+              <td class="row-even">08:21:00</td>
+              <td class="row-even">-</td>
+              <td class="row-even" style="color:red;" id="totalHours_0"></td>
+              <td class="row-even">-</td>
+            </tr>
+            <tr>
+              <input type="hidden" name="punchInTimeMilliSec" value="-" id="BalanceString_1">
+              <td class="row-white">04-12-2026</td>
+              <td class="row-white">09:49:00</td>
+              <td class="row-white">17:09:00</td>
+              <td class="row-white" id="totalHours_1">07:20:00</td>
+              <td class="row-white">Present</td>
+            </tr>
+            <tr>
+              <input type="hidden" name="punchInTimeMilliSec" value="-" id="BalanceString_0">
+              <td class="row-even">03-12-2026</td>
+              <td class="row-even">10:14:00</td>
+              <td class="row-even">17:26:00</td>
+              <td class="row-even" id="totalHours_0">07:12:00</td>
+              <td class="row-even">Present</td>
+            </tr>
+          </tbody>
+        </table>
+        </td></tr></table>
+        </body></html>
+        """
+
+        let snapshot = try AttendanceHTMLParser.parseAttendancePage(
+            html: html,
+            year: 2026,
+            monthIndex: 12,
+            referenceNow: now
+        )
+
+        #expect(snapshot.profile.employeeId == "1000001")
+        #expect(snapshot.profile.employeeName == "DEMO FACULTY")
+        #expect(snapshot.serverPresentTimeMillis == 1796452200000)
+        #expect(snapshot.days.count == 3)
+
+        let today = snapshot.days[0]
+        #expect(today.dateString == "05-12-2026")
+        #expect(today.status == .inProgress)
+        #expect(today.punchInMillis == 1796440500000)
+        // Server punchInTimeMilliSec is 08:45:00 IST -> 12:00:00 - 08:45:00 = 3h 15m
+        #expect(abs(today.workedDuration(at: now) - Double(3 * 3600 + 15 * 60)) < 1)
+
+        // Saturday rule: 4h minimum from 08:45:00 -> target punch out 12:45:00 IST
+        let expectedTargetOut = makeISTDate(year: 2026, month: 12, day: 5, hour: 12, minute: 45, second: 0)
+        #expect(today.targetPunchOutDate(policy: .default) == expectedTargetOut)
+        #expect(!today.meetsTarget(policy: .default, at: now))
+
+        let friday = snapshot.days[1]
+        #expect(friday.status == .present)
+        #expect(friday.workedDuration(at: now) == Double(7 * 3600 + 20 * 60))
+        #expect(friday.meetsTarget(policy: .default, at: now))
+        #expect(abs((friday.deltaSeconds(policy: .default, at: now) ?? 0) - Double(20 * 60)) < 1)
+    }
+
+    @Test("Parses previous month edge cases (Sunday, Holiday, Absent, Partial)")
+    func parsePreviousMonthEdgeCasesAndHiddenInputs() throws {
+        let now = makeISTDate(year: 2026, month: 12, day: 5, hour: 12, minute: 0, second: 0)
+        let html = """
+        <html><body>
+        <form name="viewMyAttendanceForm" action="/KnowledgePro/empViewMyAttendance.do" method="post">
+          <input type="hidden" name="formName" value="viewMyAttendanceForm">
+          <input type="hidden" name="method" value="" id="method">
+          <input type="hidden" id="tempyear" name="tempyear" value="2026">
+        </form>
+        <table width="100%">
+          <tr>
+            <td>Employee Id</td><td>1000001</td>
+            <td>Employee Name</td><td>DEMO FACULTY</td>
+            <td>Employee Code</td><td></td>
+          </tr>
+        </table>
+        <table width="100%">
+          <tbody>
+            <tr>
+              <td class="row-odd">Attendance Date</td>
+              <td class="row-odd">In Time</td>
+              <td class="row-odd">Out Time</td>
+              <td class="row-odd">Total Hours:</td>
+              <td class="row-odd">Attendance Status:</td>
+            </tr>
+            <tr>
+              <td class="row-even">30-11-2026</td>
+              <td class="row-even">08:58:00</td>
+              <td class="row-even">16:52:00</td>
+              <td class="row-even">07:54:00</td>
+              <td class="row-even">Present</td>
+            </tr>
+            <tr>
+              <td class="row-white">29-11-2026</td>
+              <td class="row-white">Sunday</td>
+              <td class="row-white">-</td>
+              <td class="row-white"></td>
+              <td class="row-white"></td>
+            </tr>
+            <tr>
+              <td class="row-even">24-11-2026</td>
+              <td class="row-even">Holiday</td>
+              <td class="row-even">-</td>
+              <td class="row-even"></td>
+              <td class="row-even"></td>
+            </tr>
+            <tr>
+              <td class="row-white">23-11-2026</td>
+              <td class="row-white">Absent</td>
+              <td class="row-white">Absent</td>
+              <td class="row-white"></td>
+              <td class="row-white"></td>
+            </tr>
+            <tr>
+              <td class="row-white">15-11-2026</td>
+              <td class="row-white">13:52:00</td>
+              <td class="row-white">15:37:00</td>
+              <td class="row-white">01:45:00</td>
+              <td class="row-white"></td>
+            </tr>
+            <tr>
+              <td class="row-even">04-11-2026</td>
+              <td class="row-even">Absent</td>
+              <td class="row-even">15:57:00</td>
+              <td class="row-even">-</td>
+              <td class="row-even">Absent</td>
+            </tr>
+          </tbody>
+        </table>
+        </body></html>
+        """
+
+        let hidden = AttendanceHTMLParser.extractHiddenInputs(html: html)
+        #expect(hidden["formName"] == "viewMyAttendanceForm")
+        #expect(hidden["tempyear"] == "2026")
+
+        let snapshot = try AttendanceHTMLParser.parseAttendancePage(
+            html: html,
+            year: 2026,
+            monthIndex: 11,
+            referenceNow: now
+        )
+        #expect(snapshot.days.count == 6)
+
+        #expect(snapshot.days[0].status == .present)
+        #expect(snapshot.days[1].status == .sunday)
+        #expect(snapshot.days[2].status == .holiday)
+        #expect(snapshot.days[3].status == .absent)
+        #expect(snapshot.days[4].status == .partial)
+        #expect(snapshot.days[4].workedDuration(at: now) == Double(1 * 3600 + 45 * 60))
+        #expect(snapshot.days[5].status == .absent)
+        #expect(snapshot.days[5].outDate != nil)
+
+        let stats = MonthStats.compute(from: snapshot.days, policy: .default, at: now)
+        #expect(stats.presentDays == 1)
+        #expect(stats.absentDays == 2)
+        #expect(stats.holidaysAndSundays == 2)
+        #expect(stats.trackedWorkdays == 1)
+        #expect(stats.targetMetDays == 1)
+        #expect(stats.totalWorkedSeconds == Double(9 * 3600 + 39 * 60))
+    }
+
+    @Test("Enforces 07:45 AM / 12:15 PM in Regular mode and +1 hr (08:45 AM / 1:15 PM) in Winter mode")
+    func morningAndAfternoonCountingFloors() {
+        let regularPolicy = SchedulePolicy(winterTimingsEnabled: false)
+
+        // Proof against 21-11-2026 (Saturday): In 07:19:00, Out 15:51:00 -> portal counts 07:45 to 15:51 = 08:06:00
+        let satDate = makeISTDate(year: 2026, month: 11, day: 21)
+        let satIn = makeISTDate(year: 2026, month: 11, day: 21, hour: 7, minute: 19, second: 0)
+        let beforeFloor = makeISTDate(year: 2026, month: 11, day: 21, hour: 7, minute: 40, second: 0)
+        let satOut = makeISTDate(year: 2026, month: 11, day: 21, hour: 15, minute: 51, second: 0)
+
+        let earlyActiveDay = AttendanceDay(
+            dateString: "21-11-2026",
+            date: satDate,
+            inTimeText: "07:19:00",
+            outTimeText: "-",
+            totalHoursText: "",
+            rawStatusText: "-",
+            inDate: satIn,
+            outDate: nil,
+            reportedDuration: nil,
+            status: .inProgress
+        )
+
+        #expect(earlyActiveDay.isClampedToCountingFloor(policy: regularPolicy, mode: .standard))
+        #expect(earlyActiveDay.effectiveCountingStartDate(policy: regularPolicy, mode: .standard) == makeISTDate(year: 2026, month: 11, day: 21, hour: 7, minute: 45, second: 0))
+        #expect(earlyActiveDay.workedDuration(at: beforeFloor, policy: regularPolicy, mode: .standard) == 0)
+        #expect(earlyActiveDay.workedDuration(at: satOut, policy: regularPolicy, mode: .standard) == Double(8 * 3600 + 6 * 60))
+        #expect(earlyActiveDay.targetPunchOutDate(policy: regularPolicy, mode: .standard) == makeISTDate(year: 2026, month: 11, day: 21, hour: 11, minute: 45, second: 0))
+
+        // Regular Afternoon half-day (forenoon leave): punched in 11:50 -> counts from 12:15 for 4h -> 16:15
+        let monDate = makeISTDate(year: 2026, month: 11, day: 30)
+        let monIn = makeISTDate(year: 2026, month: 11, day: 30, hour: 11, minute: 50, second: 0)
+        let monCheck = makeISTDate(year: 2026, month: 11, day: 30, hour: 14, minute: 15, second: 0)
+        let afternoonDay = AttendanceDay(
+            dateString: "30-11-2026",
+            date: monDate,
+            inTimeText: "11:50:00",
+            outTimeText: "-",
+            totalHoursText: "",
+            rawStatusText: "-",
+            inDate: monIn,
+            outDate: nil,
+            reportedDuration: nil,
+            status: .inProgress
+        )
+
+        #expect(regularPolicy.targetSeconds(for: monDate, mode: .afternoonHalfDay) == 4 * 3600)
+        #expect(afternoonDay.isClampedToCountingFloor(policy: regularPolicy, mode: .afternoonHalfDay))
+        #expect(afternoonDay.workedDuration(at: monCheck, policy: regularPolicy, mode: .afternoonHalfDay) == 2 * 3600)
+        #expect(afternoonDay.targetPunchOutDate(policy: regularPolicy, mode: .afternoonHalfDay) == makeISTDate(year: 2026, month: 11, day: 30, hour: 16, minute: 15, second: 0))
+
+        // Winter Timings (+1 hr): 08:45 AM - 10:15 AM morning window, 13:15 (1:15 PM) afternoon start
+        let winterPolicy = SchedulePolicy(winterTimingsEnabled: true)
+        #expect(winterPolicy.morningStartDisplay == "8:45 AM")
+        #expect(winterPolicy.morningCutoffDisplay == "10:15 AM")
+        #expect(winterPolicy.afternoonStartDisplay == "1:15 PM")
+
+        let dec4 = makeISTDate(year: 2026, month: 12, day: 4)
+        let dec4EarlyIn = makeISTDate(year: 2026, month: 12, day: 4, hour: 8, minute: 20, second: 0)
+        let winterMorningDay = AttendanceDay(
+            dateString: "04-12-2026",
+            date: dec4,
+            inTimeText: "08:20:00",
+            outTimeText: "-",
+            totalHoursText: "",
+            rawStatusText: "-",
+            inDate: dec4EarlyIn,
+            outDate: nil,
+            reportedDuration: nil,
+            status: .inProgress
+        )
+        #expect(winterMorningDay.effectiveCountingStartDate(policy: winterPolicy, mode: .standard) == makeISTDate(year: 2026, month: 12, day: 4, hour: 8, minute: 45, second: 0))
+        #expect(winterMorningDay.targetPunchOutDate(policy: winterPolicy, mode: .standard) == makeISTDate(year: 2026, month: 12, day: 4, hour: 15, minute: 45, second: 0))
+        #expect(!winterMorningDay.isAfterMorningCutoff(policy: winterPolicy, mode: .standard))
+
+        // 09:55 AM punch-in is inside 08:45 - 10:15 Winter morning window (NOT late), while afternoon leave starts at 13:15
+        let dec1In955 = makeISTDate(year: 2026, month: 12, day: 1, hour: 9, minute: 55, second: 0)
+        let winterNineFiftyFive = AttendanceDay(
+            dateString: "01-12-2026",
+            date: makeISTDate(year: 2026, month: 12, day: 1),
+            inTimeText: "09:55:00",
+            outTimeText: "-",
+            totalHoursText: "",
+            rawStatusText: "-",
+            inDate: dec1In955,
+            outDate: nil,
+            reportedDuration: nil,
+            status: .inProgress
+        )
+        #expect(!winterNineFiftyFive.isAfterMorningCutoff(policy: winterPolicy, mode: .standard))
+        #expect(winterNineFiftyFive.targetPunchOutDate(policy: winterPolicy, mode: .afternoonHalfDay) == makeISTDate(year: 2026, month: 12, day: 1, hour: 17, minute: 15, second: 0))
+    }
+
+    @Test("Pay period 28th to 27th excludes Sundays, Gazetted holidays, and off 3rd Saturdays with 0.5 Sat weight")
+    func payPeriodCalculationAndAbsenceBudget() {
+        let dec6 = makeISTDate(year: 2026, month: 12, day: 6, hour: 10, minute: 0, second: 0)
+        let currentPeriod = PayPeriodIdentifier.current(at: dec6)
+        #expect(currentPeriod == PayPeriodIdentifier(endYear: 2026, endMonth: 12))
+
+        let nov28 = makeISTDate(year: 2026, month: 11, day: 28, hour: 10, minute: 0, second: 0)
+        #expect(PayPeriodIdentifier.current(at: nov28) == PayPeriodIdentifier(endYear: 2026, endMonth: 12))
+
+        let nov27 = makeISTDate(year: 2026, month: 11, day: 27, hour: 10, minute: 0, second: 0)
+        #expect(PayPeriodIdentifier.current(at: nov27) == PayPeriodIdentifier(endYear: 2026, endMonth: 11))
+
+        let holidays = Dictionary(uniqueKeysWithValues: HolidayCatalog.defaultEntries().map { ($0.dateString, $0) })
+
+        // Provide present records for 28 Nov (Sat 0.5), 30 Nov (Mon 1.0), 01-04 Dec (4x1.0), 05 Dec (Sat 0.5)
+        let workedDates: [(String, Date)] = [
+            ("28-11-2026", makeISTDate(year: 2026, month: 11, day: 28)),
+            ("30-11-2026", makeISTDate(year: 2026, month: 11, day: 30)),
+            ("01-12-2026", makeISTDate(year: 2026, month: 12, day: 1)),
+            ("02-12-2026", makeISTDate(year: 2026, month: 12, day: 2)),
+            ("03-12-2026", makeISTDate(year: 2026, month: 12, day: 3)),
+            ("04-12-2026", makeISTDate(year: 2026, month: 12, day: 4)),
+            ("05-12-2026", makeISTDate(year: 2026, month: 12, day: 5))
+        ]
+        var records: [String: AttendanceDay] = [:]
+        for (str, d) in workedDates {
+            records[str] = AttendanceDay(
+                dateString: str,
+                date: d,
+                inTimeText: "09:00:00",
+                outTimeText: "17:00:00",
+                totalHoursText: "08:00:00",
+                rawStatusText: "Present",
+                inDate: d.addingTimeInterval(9 * 3600),
+                outDate: d.addingTimeInterval(17 * 3600),
+                reportedDuration: 8 * 3600,
+                status: .present
+            )
+        }
+
+        let eval = PayPeriodCalculator.evaluate(
+            period: currentPeriod,
+            recordsByDate: records,
+            holidaysByDate: holidays,
+            overridesByDate: [:],
+            targetPercentage: 0.85,
+            referenceNow: dec6
+        )
+
+        // Nov 28 (0.5) + Nov 30 (1) + Dec 1-4 (4) + Dec 5 (0.5) = 6.0 earned/elapsed.
+        // Upcoming: Dec 7-11 (5), Dec 12 Sat (0.5), Dec 14-18 (5), Dec 19 (3rd Sat excl), Dec 21-24 (4), Dec 25 (Xmas excl), Dec 26 Sat (0.5), Dec 27 (Sun excl).
+        // Total = 6.0 + 15.0 = 21.0
+        #expect(abs(eval.earnedSoFarWeight - 6.0) < 0.001)
+        #expect(abs(eval.elapsedScheduledWeight - 6.0) < 0.001)
+        #expect(abs(eval.totalScheduledWeight - 21.0) < 0.001)
+        #expect(eval.excludedSundays == 5) // Nov 29, Dec 6, Dec 13, Dec 20, Dec 27
+        #expect(eval.excludedHolidays == 1) // Dec 25 Christmas
+        #expect(eval.excludedThirdSaturdays == 1) // Dec 19
+        #expect(abs(eval.remainingLeaveBudgetWeight - 3.15) < 0.001)
+        #expect(eval.maxRemainingFullWeekdays == 3)
+        #expect(eval.maxRemainingHalfDays == 6)
+
+        // Enabling Winter Break Dec 23 (1.0), Dec 24 (1.0), Dec 26 (0.5) removes 2.5 work days -> 18.5 total.
+        var editedHolidays = holidays
+        editedHolidays["23-12-2026"]?.isEnabled = true
+        editedHolidays["24-12-2026"]?.isEnabled = true
+        editedHolidays["26-12-2026"]?.isEnabled = true
+        let evalWithBreak = PayPeriodCalculator.evaluate(
+            period: currentPeriod,
+            recordsByDate: records,
+            holidaysByDate: editedHolidays,
+            overridesByDate: [:],
+            targetPercentage: 0.85,
+            referenceNow: dec6
+        )
+        #expect(abs(evalWithBreak.totalScheduledWeight - 18.5) < 0.001)
+        #expect(evalWithBreak.excludedHolidays == 4)
+
+        // 3rd Saturday working on server (e.g., 21-11-2026 in Nov 2026 cycle) counts as 0.5 working day.
+        let novPeriod = PayPeriodIdentifier(endYear: 2026, endMonth: 11)
+        let nov21 = makeISTDate(year: 2026, month: 11, day: 21)
+        let novRecords: [String: AttendanceDay] = [
+            "21-11-2026": AttendanceDay(
+                dateString: "21-11-2026",
+                date: nov21,
+                inTimeText: "07:19:00",
+                outTimeText: "15:51:00",
+                totalHoursText: "08:06:00",
+                rawStatusText: "Present",
+                inDate: nov21.addingTimeInterval(7 * 3600 + 19 * 60),
+                outDate: nov21.addingTimeInterval(15 * 3600 + 51 * 60),
+                reportedDuration: 8 * 3600 + 6 * 60,
+                status: .present
+            )
+        ]
+        let novEval = PayPeriodCalculator.evaluate(
+            period: novPeriod,
+            recordsByDate: novRecords,
+            holidaysByDate: holidays,
+            overridesByDate: [:],
+            targetPercentage: 0.85,
+            referenceNow: dec6
+        )
+        #expect(novEval.excludedThirdSaturdays == 0)
+        #expect(abs(novEval.earnedSoFarWeight - 0.5) < 0.001)
+    }
+
+    @Test("Auto-retry classification retries timeouts/network errors but never retries credential or session locks")
+    func autoRetrySafetyClassification() {
+        #expect(KnowledgeProError.networkFailure("The request timed out.").isRetryableNetworkError)
+        #expect(!KnowledgeProError.networkFailure("The request timed out.").isAuthBlocker)
+
+        #expect(!KnowledgeProError.invalidCredentials("Invalid password").isRetryableNetworkError)
+        #expect(KnowledgeProError.invalidCredentials("Invalid password").isAuthBlocker)
+
+        #expect(!KnowledgeProError.alreadyLoggedInElsewhere.isRetryableNetworkError)
+        #expect(KnowledgeProError.alreadyLoggedInElsewhere.isAuthBlocker)
+
+        #expect(!KnowledgeProError.accountLocked("Locked").isRetryableNetworkError)
+        #expect(KnowledgeProError.accountLocked("Locked").isAuthBlocker)
+    }
+
+    @Test("Release updater version comparison and GitHub Release decoding work across macOS and iOS")
+    func releaseVersionComparisonAndDecoding() throws {
+        #expect(AppMetadata.isNewerVersion("v1.1.1", than: "1.1.0"))
+        #expect(AppMetadata.isNewerVersion("1.2.0", than: "v1.1.9"))
+        #expect(AppMetadata.isNewerVersion("v2.0.0", than: "1.9.9"))
+        #expect(!AppMetadata.isNewerVersion("v1.1.0", than: "1.1.0"))
+        #expect(!AppMetadata.isNewerVersion("1.0.9", than: "1.1.0"))
+
+        let json = """
+        {
+          "tag_name": "v1.1.0",
+          "name": "KP Attendance v1.1.0",
+          "body": "### Added\\n- Automated releases",
+          "html_url": "https://github.com/ongkiii/KPAttendance/releases/tag/v1.1.0",
+          "published_at": "2026-12-07T05:30:00Z",
+          "assets": [
+            {
+              "name": "KPAttendance-macOS.zip",
+              "size": 123456,
+              "browser_download_url": "https://github.com/ongkiii/KPAttendance/releases/download/v1.1.0/KPAttendance-macOS.zip"
+            },
+            {
+              "name": "KPAttendance-unsigned.ipa",
+              "size": 880123,
+              "browser_download_url": "https://github.com/ongkiii/KPAttendance/releases/download/v1.1.0/KPAttendance-unsigned.ipa"
+            }
+          ]
+        }
+        """
+        let decoded = try JSONDecoder().decode(GitHubReleaseInfo.self, from: Data(json.utf8))
+        #expect(decoded.tagName == "v1.1.0")
+        #expect(decoded.macDownloadURL?.lastPathComponent == "KPAttendance-macOS.zip")
+        #expect(decoded.ipaDownloadURL?.lastPathComponent == "KPAttendance-unsigned.ipa")
+    }
+}

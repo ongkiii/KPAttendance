@@ -1,0 +1,23 @@
+# Changelog
+
+All notable changes to **KP Attendance** (macOS & iOS) are documented here.
+Every push to `main` automatically updates GitHub Releases and builds synchronized artifacts for both platforms (`KPAttendance-macOS.zip` and `KPAttendance-unsigned.ipa`).
+
+## [v1.1.0] - 2026-12-07
+
+### Added
+- **Automated Dual-Platform Releases & Changelog:** GitHub Actions CI/CD now tests shared `KPAttendanceCore`, increments release tags, updates `CHANGELOG.md` and the Feather iOS repository feed (`feather-source.json`), and attaches both `KPAttendance-macOS.zip` and `KPAttendance-unsigned.ipa` to each GitHub Release.
+- **In-App About & Updates Checker (macOS & iOS):** Added a shared `ReleaseUpdater` in `KPAttendanceCore` plus an **About & Updates** section in both macOS Settings and iOS Settings to inspect release notes, open GitHub Releases, or copy/open the Feather source URL.
+- **Automatic Timeout & Network Recovery:** Added exponential backoff retries (`5s -> 15s -> 30s -> 60s`) for transient timeouts/network errors, `NWPathMonitor` connectivity-restored recovery, and live countdown banners across macOS and iOS (including iOS 85% Pay Period sync). Safety guards never auto-retry credential errors, lockouts, or single-session conflicts.
+
+### Changed
+- **Unified Versioning:** Synchronized `VERSION` across macOS (`Info.plist`) and iOS + Widget Extension (`project.yml` / `Info.plist`).
+- **Timeouts:** Increased `URLSession` request timeout to `35s` and resource timeout to `65s` to better handle slow portal responses.
+
+## [v1.0.0] - 2026-12-07
+
+### Added
+- **macOS App & Menu Bar Timer:** Live elapsed timer, target punch-out time (`7h` Mon–Fri, `4h` Saturdays/half-days), analytics charts, and full attendance logs backed by Apple Keychain.
+- **iOS App, Widgets & Live Activity:** Native iPhone app for sideloading via Feather (`KPAttendance-unsigned.ipa`) with Home Screen widgets (`.systemSmall`, `.systemMedium`), Lock Screen widgets (`.accessoryCircular`, `.accessoryRectangular`, `.accessoryInline`), Dynamic Island / Lock Screen Live Activity, and minimum-hour notifications.
+- **85% Pay Period Tracker (`28th -> 27th`):** Computes working day weight (`1.0` weekday, `0.5` Saturday, excluding Sundays, Gazetted holidays, and off 3rd Saturdays), editable Holiday Calendar, leave budget / absence simulator, and server-verified Saturday overrides.
+- **Winter Timings (`+1 hr`) Policy:** Configurable seasonal mode shifting morning window (`08:45 AM – 10:15 AM`) and afternoon half-day floor (`1:15 PM`).

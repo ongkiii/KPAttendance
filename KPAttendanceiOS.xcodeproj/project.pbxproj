@@ -1,0 +1,382 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 56;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		AA0000000000000000000001 /* KPAttendanceiOSApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000000000000000000002 /* KPAttendanceiOSApp.swift */; };
+		AA0000000000000000000003 /* LiveActivityManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000000000000000000004 /* LiveActivityManager.swift */; };
+		AA0000000000000000000005 /* iOSSignInView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000000000000000000006 /* iOSSignInView.swift */; };
+		AA0000000000000000000007 /* iOSTodayView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000000000000000000008 /* iOSTodayView.swift */; };
+		AA0000000000000000000009 /* iOSPayPeriodView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA000000000000000000000A /* iOSPayPeriodView.swift */; };
+		AA000000000000000000000B /* iOSLogAndAnalyticsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA000000000000000000000C /* iOSLogAndAnalyticsView.swift */; };
+		AA000000000000000000000D /* iOSSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA000000000000000000000E /* iOSSettingsView.swift */; };
+		AA000000000000000000000F /* PunchActivityAttributes.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000000000000000000010 /* PunchActivityAttributes.swift */; };
+		AA0000000000000000000011 /* KPAttendanceCore in Frameworks */ = {isa = PBXBuildFile; productRef = AA0000000000000000000012 /* KPAttendanceCore */; };
+		AA0000000000000000000013 /* KPAttendanceWidgets.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = AA0000000000000000000014 /* KPAttendanceWidgets.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		AA0000000000000000000015 /* KPAttendanceWidgetsBundle.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000000000000000000016 /* KPAttendanceWidgetsBundle.swift */; };
+		AA0000000000000000000017 /* AttendanceHomeAndLockWidget.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000000000000000000018 /* AttendanceHomeAndLockWidget.swift */; };
+		AA0000000000000000000019 /* PunchLiveActivityWidget.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA000000000000000000001A /* PunchLiveActivityWidget.swift */; };
+		AA000000000000000000001B /* PunchActivityAttributes.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000000000000000000010 /* PunchActivityAttributes.swift */; };
+		AA000000000000000000001C /* KPAttendanceCore in Frameworks */ = {isa = PBXBuildFile; productRef = AA000000000000000000001D /* KPAttendanceCore */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXContainerItemProxy section */
+		AA000000000000000000001E /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = AA000000000000000000001F /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = AA0000000000000000000020;
+			remoteInfo = KPAttendanceWidgets;
+		};
+/* End PBXContainerItemProxy section */
+
+/* Begin PBXCopyFilesBuildPhase section */
+		AA0000000000000000000021 /* Embed Foundation Extensions */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 13;
+			files = (
+				AA0000000000000000000013 /* KPAttendanceWidgets.appex in Embed Foundation Extensions */,
+			);
+			name = "Embed Foundation Extensions";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXCopyFilesBuildPhase section */
+
+/* Begin PBXFileReference section */
+		AA0000000000000000000022 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; name = Info.plist; path = iOS/App/Info.plist; sourceTree = "<group>"; };
+		AA0000000000000000000023 /* KPAttendanceiOS.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; name = KPAttendanceiOS.entitlements; path = iOS/App/KPAttendanceiOS.entitlements; sourceTree = "<group>"; };
+		AA0000000000000000000002 /* KPAttendanceiOSApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = KPAttendanceiOSApp.swift; path = iOS/App/KPAttendanceiOSApp.swift; sourceTree = "<group>"; };
+		AA0000000000000000000004 /* LiveActivityManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = LiveActivityManager.swift; path = iOS/App/LiveActivityManager.swift; sourceTree = "<group>"; };
+		AA000000000000000000000C /* iOSLogAndAnalyticsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = iOSLogAndAnalyticsView.swift; path = iOS/App/iOSLogAndAnalyticsView.swift; sourceTree = "<group>"; };
+		AA000000000000000000000A /* iOSPayPeriodView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = iOSPayPeriodView.swift; path = iOS/App/iOSPayPeriodView.swift; sourceTree = "<group>"; };
+		AA000000000000000000000E /* iOSSettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = iOSSettingsView.swift; path = iOS/App/iOSSettingsView.swift; sourceTree = "<group>"; };
+		AA0000000000000000000006 /* iOSSignInView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = iOSSignInView.swift; path = iOS/App/iOSSignInView.swift; sourceTree = "<group>"; };
+		AA0000000000000000000008 /* iOSTodayView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = iOSTodayView.swift; path = iOS/App/iOSTodayView.swift; sourceTree = "<group>"; };
+		AA0000000000000000000010 /* PunchActivityAttributes.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = PunchActivityAttributes.swift; path = iOS/Shared/PunchActivityAttributes.swift; sourceTree = "<group>"; };
+		AA0000000000000000000018 /* AttendanceHomeAndLockWidget.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = AttendanceHomeAndLockWidget.swift; path = iOS/Widgets/AttendanceHomeAndLockWidget.swift; sourceTree = "<group>"; };
+		AA0000000000000000000024 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; name = Info.plist; path = iOS/Widgets/Info.plist; sourceTree = "<group>"; };
+		AA0000000000000000000025 /* KPAttendanceWidgets.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; name = KPAttendanceWidgets.entitlements; path = iOS/Widgets/KPAttendanceWidgets.entitlements; sourceTree = "<group>"; };
+		AA0000000000000000000016 /* KPAttendanceWidgetsBundle.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = KPAttendanceWidgetsBundle.swift; path = iOS/Widgets/KPAttendanceWidgetsBundle.swift; sourceTree = "<group>"; };
+		AA000000000000000000001A /* PunchLiveActivityWidget.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = PunchLiveActivityWidget.swift; path = iOS/Widgets/PunchLiveActivityWidget.swift; sourceTree = "<group>"; };
+		AA0000000000000000000026 /* KPAttendance.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = KPAttendance.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		AA0000000000000000000014 /* KPAttendanceWidgets.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = KPAttendanceWidgets.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+/* End PBXFileReference section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		AA0000000000000000000027 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				AA0000000000000000000011 /* KPAttendanceCore in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		AA0000000000000000000028 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				AA000000000000000000001C /* KPAttendanceCore in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		AA0000000000000000000029 = {
+			isa = PBXGroup;
+			children = (
+				AA0000000000000000000022 /* Info.plist */,
+				AA0000000000000000000023 /* KPAttendanceiOS.entitlements */,
+				AA0000000000000000000002 /* KPAttendanceiOSApp.swift */,
+				AA0000000000000000000004 /* LiveActivityManager.swift */,
+				AA000000000000000000000C /* iOSLogAndAnalyticsView.swift */,
+				AA000000000000000000000A /* iOSPayPeriodView.swift */,
+				AA000000000000000000000E /* iOSSettingsView.swift */,
+				AA0000000000000000000006 /* iOSSignInView.swift */,
+				AA0000000000000000000008 /* iOSTodayView.swift */,
+				AA0000000000000000000010 /* PunchActivityAttributes.swift */,
+				AA0000000000000000000018 /* AttendanceHomeAndLockWidget.swift */,
+				AA0000000000000000000024 /* Info.plist */,
+				AA0000000000000000000025 /* KPAttendanceWidgets.entitlements */,
+				AA0000000000000000000016 /* KPAttendanceWidgetsBundle.swift */,
+				AA000000000000000000001A /* PunchLiveActivityWidget.swift */,
+				AA000000000000000000002A /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		AA000000000000000000002A /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				AA0000000000000000000026 /* KPAttendance.app */,
+				AA0000000000000000000014 /* KPAttendanceWidgets.appex */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		AA000000000000000000002B /* KPAttendanceiOS */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = AA000000000000000000002C /* Build configuration list for PBXNativeTarget "KPAttendanceiOS" */;
+			buildPhases = (
+				AA000000000000000000002D /* Sources */,
+				AA0000000000000000000027 /* Frameworks */,
+				AA0000000000000000000021 /* Embed Foundation Extensions */,
+			);
+			buildRules = ();
+			dependencies = (
+				AA000000000000000000002E /* PBXTargetDependency */,
+			);
+			name = KPAttendanceiOS;
+			packageProductDependencies = (
+				AA0000000000000000000012 /* KPAttendanceCore */,
+			);
+			productName = KPAttendance;
+			productReference = AA0000000000000000000026 /* KPAttendance.app */;
+			productType = "com.apple.product-type.application";
+		};
+		AA0000000000000000000020 /* KPAttendanceWidgets */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = AA000000000000000000002F /* Build configuration list for PBXNativeTarget "KPAttendanceWidgets" */;
+			buildPhases = (
+				AA0000000000000000000030 /* Sources */,
+				AA0000000000000000000028 /* Frameworks */,
+			);
+			buildRules = ();
+			dependencies = ();
+			name = KPAttendanceWidgets;
+			packageProductDependencies = (
+				AA000000000000000000001D /* KPAttendanceCore */,
+			);
+			productName = KPAttendanceWidgets;
+			productReference = AA0000000000000000000014 /* KPAttendanceWidgets.appex */;
+			productType = "com.apple.product-type.app-extension";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		AA000000000000000000001F /* Project object */ = {
+			isa = PBXProject;
+			attributes = { BuildIndependentTargetsInParallel = 1; LastSwiftUpdateCheck = 1600; LastUpgradeCheck = 1600; };
+			buildConfigurationList = AA0000000000000000000031 /* Build configuration list for PBXProject "KPAttendanceiOS" */;
+			compatibilityVersion = "Xcode 14.0";
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (en, Base);
+			mainGroup = AA0000000000000000000029;
+			packageReferences = (
+				AA0000000000000000000032 /* XCLocalSwiftPackageReference "." */,
+			);
+			productRefGroup = AA000000000000000000002A /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				AA000000000000000000002B /* KPAttendanceiOS */,
+				AA0000000000000000000020 /* KPAttendanceWidgets */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXSourcesBuildPhase section */
+		AA000000000000000000002D /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				AA0000000000000000000001 /* KPAttendanceiOSApp.swift in Sources */,
+				AA0000000000000000000003 /* LiveActivityManager.swift in Sources */,
+				AA0000000000000000000005 /* iOSSignInView.swift in Sources */,
+				AA0000000000000000000007 /* iOSTodayView.swift in Sources */,
+				AA0000000000000000000009 /* iOSPayPeriodView.swift in Sources */,
+				AA000000000000000000000B /* iOSLogAndAnalyticsView.swift in Sources */,
+				AA000000000000000000000D /* iOSSettingsView.swift in Sources */,
+				AA000000000000000000000F /* PunchActivityAttributes.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		AA0000000000000000000030 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				AA0000000000000000000015 /* KPAttendanceWidgetsBundle.swift in Sources */,
+				AA0000000000000000000017 /* AttendanceHomeAndLockWidget.swift in Sources */,
+				AA0000000000000000000019 /* PunchLiveActivityWidget.swift in Sources */,
+				AA000000000000000000001B /* PunchActivityAttributes.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		AA000000000000000000002E /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = AA0000000000000000000020 /* KPAttendanceWidgets */;
+			targetProxy = AA000000000000000000001E /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
+
+/* Begin XCBuildConfiguration section */
+		AA0000000000000000000033 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ENABLE_MODULES = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				SDKROOT = iphoneos;
+				SWIFT_VERSION = 6.0;
+				TARGETED_DEVICE_FAMILY = "1";
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				ONLY_ACTIVE_ARCH = YES;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+			};
+			name = Debug;
+		};
+		AA0000000000000000000034 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ENABLE_MODULES = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				SDKROOT = iphoneos;
+				SWIFT_VERSION = 6.0;
+				TARGETED_DEVICE_FAMILY = "1";
+				SWIFT_OPTIMIZATION_LEVEL = "-O";
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+			};
+			name = Release;
+		};
+		AA0000000000000000000035 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_ENTITLEMENTS = iOS/App/KPAttendanceiOS.entitlements;
+				CODE_SIGN_IDENTITY = "";
+				CODE_SIGNING_ALLOWED = NO;
+				CODE_SIGNING_REQUIRED = NO;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = iOS/App/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = ("$(inherited)", "@executable_path/Frameworks");
+				MARKETING_VERSION = 1.0.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.angkit.KPAttendance;
+				PRODUCT_NAME = KPAttendance;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+			};
+			name = Debug;
+		};
+		AA0000000000000000000036 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_ENTITLEMENTS = iOS/App/KPAttendanceiOS.entitlements;
+				CODE_SIGN_IDENTITY = "";
+				CODE_SIGNING_ALLOWED = NO;
+				CODE_SIGNING_REQUIRED = NO;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = iOS/App/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = ("$(inherited)", "@executable_path/Frameworks");
+				MARKETING_VERSION = 1.0.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.angkit.KPAttendance;
+				PRODUCT_NAME = KPAttendance;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+			};
+			name = Release;
+		};
+		AA0000000000000000000037 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_ENTITLEMENTS = iOS/Widgets/KPAttendanceWidgets.entitlements;
+				CODE_SIGN_IDENTITY = "";
+				CODE_SIGNING_ALLOWED = NO;
+				CODE_SIGNING_REQUIRED = NO;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = iOS/Widgets/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = ("$(inherited)", "@executable_path/Frameworks", "@executable_path/../../Frameworks");
+				MARKETING_VERSION = 1.0.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.angkit.KPAttendance.widgets;
+				PRODUCT_NAME = KPAttendanceWidgets;
+				SKIP_INSTALL = YES;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+			};
+			name = Debug;
+		};
+		AA0000000000000000000038 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_ENTITLEMENTS = iOS/Widgets/KPAttendanceWidgets.entitlements;
+				CODE_SIGN_IDENTITY = "";
+				CODE_SIGNING_ALLOWED = NO;
+				CODE_SIGNING_REQUIRED = NO;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = iOS/Widgets/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = ("$(inherited)", "@executable_path/Frameworks", "@executable_path/../../Frameworks");
+				MARKETING_VERSION = 1.0.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.angkit.KPAttendance.widgets;
+				PRODUCT_NAME = KPAttendanceWidgets;
+				SKIP_INSTALL = YES;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+			};
+			name = Release;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		AA0000000000000000000031 /* Build configuration list for PBXProject "KPAttendanceiOS" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				AA0000000000000000000033 /* Debug */,
+				AA0000000000000000000034 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		AA000000000000000000002C /* Build configuration list for PBXNativeTarget "KPAttendanceiOS" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				AA0000000000000000000035 /* Debug */,
+				AA0000000000000000000036 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		AA000000000000000000002F /* Build configuration list for PBXNativeTarget "KPAttendanceWidgets" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				AA0000000000000000000037 /* Debug */,
+				AA0000000000000000000038 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+/* End XCConfigurationList section */
+
+/* Begin XCLocalSwiftPackageReference section */
+		AA0000000000000000000032 /* XCLocalSwiftPackageReference "." */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = ".";
+		};
+/* End XCLocalSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		AA0000000000000000000012 /* KPAttendanceCore */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = AA0000000000000000000032 /* XCLocalSwiftPackageReference "." */;
+			productName = KPAttendanceCore;
+		};
+		AA000000000000000000001D /* KPAttendanceCore */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = AA0000000000000000000032 /* XCLocalSwiftPackageReference "." */;
+			productName = KPAttendanceCore;
+		};
+/* End XCSwiftPackageProductDependency section */
+
+	};
+	rootObject = AA000000000000000000001F /* Project object */;
+}

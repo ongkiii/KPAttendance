@@ -1,0 +1,105 @@
+<div align="center">
+  <img src="assets/icon.png" alt="KP Attendance Icon" width="88" height="88" />
+  <h1>KP Attendance</h1>
+  <p><strong>Native macOS &amp; iOS Attendance Tracker for Christ University KnowledgePro</strong></p>
+
+  <p>
+    <a href="https://github.com/ongkiii/KPAttendance/releases/latest">
+      <img src="https://img.shields.io/github/v/release/ongkiii/KPAttendance?style=flat-square&color=1773EB" alt="Latest Release" />
+    </a>
+    <a href="https://github.com/ongkiii/KPAttendance/actions/workflows/release.yml">
+      <img src="https://img.shields.io/github/actions/workflow/status/ongkiii/KPAttendance/release.yml?branch=main&style=flat-square&label=CI%20%2F%20Builds" alt="CI Status" />
+    </a>
+    <img src="https://img.shields.io/badge/macOS-14%2B-000000?style=flat-square&logo=apple" alt="macOS 14+" />
+    <img src="https://img.shields.io/badge/iOS-17%2B%20IPA-29A19C?style=flat-square&logo=apple" alt="iOS 17+" />
+  </p>
+
+  <p>
+    <a href="https://github.com/ongkiii/KPAttendance/releases">Releases &amp; Downloads</a> •
+    <a href="CHANGELOG.md">Changelog</a> •
+    <a href="https://raw.githubusercontent.com/ongkiii/KPAttendance/feather-repo/feather-source.json">Feather Repo JSON</a>
+  </p>
+</div>
+
+---
+
+**KP Attendance** is a lightweight, native SwiftUI companion for faculty and staff using the **KnowledgePro** biometric attendance portal. Both the macOS app and iOS app share a single verified core ([`KPAttendanceCore`](Sources/KPAttendanceCore)) so attendance rules, pay-period math, Winter Timings, and network retry behavior always stay in sync across Apple devices.
+
+## Features
+
+### Shared Core Rules (macOS & iOS)
+- **Live Elapsed & Target Out Countdown:** Parses official server punch timestamps (`punchInTimeMilliSec`) and calculates remaining time (`7h` Mon–Fri, `4h` Saturdays & half-days).
+- **Winter Timings (`+1 hr`) Toggle:** Switches cleanly between regular (`07:45 AM – 09:15 AM`, afternoon `12:15 PM`) and Winter operational schedules (`08:45 AM – 10:15 AM`, afternoon `1:15 PM`).
+- **85% Pay Period Tracker (`28th → 27th`):** Computes working day weights (`1.0` weekday, `0.5` Saturday), automatically excludes Sundays, Gazetted holidays, and off 3rd Saturdays (respecting server-updated working Saturdays), includes an interactive **Holiday Calendar editor**, and simulates leave allowances (full days / half days).
+- **Automatic Timeout & Network Recovery:** Retries transient network/timeout failures with exponential backoff (`5s → 15s → 30s → 60s`) and monitors network recovery (`NWPathMonitor`), while **never** auto-retrying invalid passwords, lockouts, or active single-session conflicts.
+- **In-App Updates & Changelog Viewer:** Checks [GitHub Releases](https://github.com/ongkiii/KPAttendance/releases) directly from Settings on both macOS and iOS.
+
+### macOS App (`KP Attendance.app`)
+- Native **Menu Bar live timer**, elapsed progress, and one-click dashboard.
+- Monthly overview, analytics breakdown charts, full attendance logs, and customizable work-hour policies.
+- Automatic single-session release after sync so browser portals never get locked out.
+
+### iOS App, Widgets & Live Activity (`KPAttendance-unsigned.ipa`)
+- **Home Screen Widgets** (`.systemSmall`, `.systemMedium`) & **Lock Screen Widgets** (`.accessoryCircular`, `.accessoryRectangular`, `.accessoryInline`).
+- **Live Activity & Dynamic Island** live shift timer and 85% cycle status.
+- Local scheduled notifications when minimum daily hours are complete.
+
+---
+
+## Downloads & Installation
+
+All builds are compiled automatically in GitHub Actions and published in **[Releases](https://github.com/ongkiii/KPAttendance/releases)**.
+
+### macOS (`KPAttendance-macOS.zip`)
+1. Download **`KPAttendance-macOS.zip`** from the [latest release](https://github.com/ongkiii/KPAttendance/releases/latest).
+2. Extract and drag `KP Attendance.app` to `/Applications`.
+3. Because release zips are ad-hoc signed, if macOS blocks the first open, right-click the app → **Open**, or run:
+   ```bash
+   xattr -dr com.apple.quarantine "/Applications/KP Attendance.app"
+   ```
+
+### iOS Sideloading via Feather (`KPAttendance-unsigned.ipa`)
+- **Option A — One-Tap Feather Repository (Recommended for auto-updates):**
+  Add this repository URL inside **Feather** → Sources:
+  ```text
+  https://raw.githubusercontent.com/ongkiii/KPAttendance/feather-repo/feather-source.json
+  ```
+  Or open directly on iPhone: `feather://source/https://raw.githubusercontent.com/ongkiii/KPAttendance/feather-repo/feather-source.json`
+- **Option B — Manual IPA Import:**
+  Download **`KPAttendance-unsigned.ipa`** from [Releases](https://github.com/ongkiii/KPAttendance/releases/latest) and import it into Feather.
+
+> **Feather App Group / Live Activity Note:** Widgets and main app communicate via App Group `group.com.angkit.KPAttendance` (with a safe fallback to standard defaults inside the app if sideload signing strips App Group entitlements).
+
+---
+
+## Automated Sync & Release Pipeline
+
+Every push to `main` automatically runs [`.github/workflows/release.yml`](.github/workflows/release.yml) on `macos-15`:
+1. Runs `swift test` across shared [`KPAttendanceCore`](Sources/KPAttendanceCore).
+2. Stamps the unified version from [`VERSION`](VERSION) (auto-bumping patch version when new commits arrive without a manual bump) into **both** macOS (`Info.plist`) and iOS + Widget Extension (`project.yml` / `Info.plist`).
+3. Builds **both** `KPAttendance-macOS.zip` and `KPAttendance-unsigned.ipa`.
+4. Updates [`CHANGELOG.md`](CHANGELOG.md), publishes a new **GitHub Release** with SHA-256 checksums, and updates the `feather-repo` feed.
+
+To sync both platforms locally from a workstation, run:
+```bash
+./scripts/sync_all.sh
+```
+
+---
+
+## Build from Source
+
+```bash
+# Run shared unit tests
+swift test
+
+# Build macOS .app bundle + release zip
+./scripts/build_app.sh
+
+# Build unsigned iOS IPA (requires full Xcode + iPhoneOS SDK)
+./scripts/build_ipa.sh
+```
+
+## Privacy & Security
+- Credentials are stored **only** on your device inside Apple **Keychain** (`com.angkit.KPAttendance`).
+- Network requests communicate directly with the Christ University KnowledgePro portal (plus optional public GitHub Releases checks for app updates). Zero analytics, tracking, or external servers are used.
