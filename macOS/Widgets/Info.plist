@@ -18,6 +18,10 @@
     <string>XPC!</string>
     <key>CFBundleShortVersionString</key>
     <string>__APP_VERSION__</string>
+    <key>CFBundleSupportedPlatforms</key>
+    <array>
+        <string>MacOSX</string>
+    </array>
     <key>CFBundleVersion</key>
     <string>__BUILD_NUMBER__</string>
     <key>LSMinimumSystemVersion</key>

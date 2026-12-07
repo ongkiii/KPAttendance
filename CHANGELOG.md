@@ -3,6 +3,11 @@
 All notable changes to **KP Attendance** (macOS & iOS) are documented here.
 Every push to `main` automatically updates GitHub Releases and builds synchronized artifacts for both platforms (`KPAttendance-macOS.zip` and `KPAttendance-unsigned.ipa`).
 
+## [v1.1.4] - 2026-12-07
+
+### Fixed
+- **macOS Notification Center Widget Gallery Registration:** Added `_NSExtensionMain` (`-Xlinker -e -Xlinker _NSExtensionMain`) entry point and `CFBundleSupportedPlatforms = [MacOSX]` to `KPAttendanceMacWidgets.appex`, fixing the `ExtensionFoundation._EXRunningExtension._shared` startup crash so `chronod` renders and lists **KP Attendance** (`Small` & `Medium`) inside macOS Notification Center's **Edit Widgets** picker.
+
 ## [v1.1.3] - 2026-12-07
 
 ### Added

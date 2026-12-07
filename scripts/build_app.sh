@@ -92,6 +92,7 @@ swiftc -O \
   -framework Security \
   -framework UserNotifications \
   -framework Network \
+  -Xlinker -e -Xlinker _NSExtensionMain \
   "$ROOT_DIR/macOS/Widgets/KPAttendanceMacWidget.swift" \
   -o "$WIDGET_MACOS/KPAttendanceMacWidgets"
 
