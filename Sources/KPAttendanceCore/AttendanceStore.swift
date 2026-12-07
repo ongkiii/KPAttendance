@@ -59,7 +59,15 @@ public final class AttendanceStore {
     public var releaseSessionAfterSync: Bool {
         didSet { persistSettings() }
     }
+    public var esproFallbackEnabled: Bool {
+        didSet { persistSettings() }
+    }
     public private(set) var isSingleSessionConflict: Bool = false
+    public private(set) var hasESProBackupSession: Bool = false
+    public private(set) var esproUsername: String = ""
+    public private(set) var isUsingFallbackData: Bool = false
+    public private(set) var fallbackStatusMessage: String?
+    public private(set) var esproNeedsReauthentication: Bool = false
     public private(set) var dayModeOverrides: [String: DayScheduleMode] = [:]
     public private(set) var nextRetryAt: Date?
     public private(set) var autoRetryAttempt: Int = 0
@@ -71,6 +79,7 @@ public final class AttendanceStore {
 
     // MARK: - Dependencies
     @ObservationIgnored public let client = KnowledgeProClient()
+    @ObservationIgnored public let esproClient = ESProClient()
     @ObservationIgnored private let keychain = KeychainStore()
     @ObservationIgnored private let cache = AttendanceCache()
     @ObservationIgnored private let notificationManager = NotificationManager()
@@ -96,6 +105,7 @@ public final class AttendanceStore {
         static let notifications = "kp.settings.notificationsEnabled"
         static let menuBarMode = "kp.settings.menuBarMode"
         static let releaseAfterSync = "kp.settings.releaseSessionAfterSync"
+        static let esproFallbackEnabled = "kp.settings.esproFallbackEnabled"
     }
 
     public init() {
@@ -126,6 +136,7 @@ public final class AttendanceStore {
         self.autoRefreshMinutes = storedRefresh
         self.notificationsEnabled = defaults.object(forKey: Keys.notifications) as? Bool ?? true
         self.releaseSessionAfterSync = defaults.object(forKey: Keys.releaseAfterSync) as? Bool ?? true
+        self.esproFallbackEnabled = defaults.object(forKey: Keys.esproFallbackEnabled) as? Bool ?? true
 
         if let rawMode = defaults.string(forKey: Keys.menuBarMode),
            let mode = MenuBarDisplayMode(rawValue: rawMode) {
@@ -261,12 +272,18 @@ public final class AttendanceStore {
             savedUsername = creds.username
         }
 
+        if let esproSession = try? keychain.loadESProSession() {
+            hasESProBackupSession = true
+            esproUsername = esproSession.loginId.isEmpty ? esproSession.userName : esproSession.loginId
+        }
+
         let cal = Calendar.ist
         let currentYear = cal.component(.year, from: now)
         let currentMonth = cal.component(.month, from: now)
         if let cachedCurrent = cache.load(year: currentYear, monthIndex: currentMonth) {
             currentMonthSnapshot = cachedCurrent
             snapshot = cachedCurrent
+            isUsingFallbackData = (cachedCurrent.source == .esproFallback)
         }
         publishWidgetSnapshot()
 
@@ -306,6 +323,8 @@ public final class AttendanceStore {
             currentMonthSnapshot = bundle.current
             try? cache.save(bundle.selected)
             try? cache.save(bundle.current)
+            isUsingFallbackData = false
+            fallbackStatusMessage = nil
             publishWidgetSnapshot()
 
             if notificationsEnabled {
@@ -339,13 +358,39 @@ public final class AttendanceStore {
         isSingleSessionConflict = false
         await client.logoutFromServer()
         try? keychain.clear()
+        try? keychain.clearESProSession()
         cache.clearAll()
         SharedWidgetStorage.clear()
         hasSavedCredentials = false
         savedUsername = ""
+        hasESProBackupSession = false
+        esproUsername = ""
+        esproNeedsReauthentication = false
+        isUsingFallbackData = false
+        fallbackStatusMessage = nil
         snapshot = nil
         currentMonthSnapshot = nil
         errorMessage = nil
+    }
+
+    public func saveESProSession(_ session: ESProSession) async {
+        try? keychain.saveESProSession(session)
+        hasESProBackupSession = true
+        esproUsername = session.loginId.isEmpty ? session.userName : session.loginId
+        esproNeedsReauthentication = false
+        if isUsingFallbackData || errorMessage != nil || snapshot == nil {
+            await refreshAll()
+        }
+    }
+
+    public func clearESProSession() {
+        try? keychain.clearESProSession()
+        hasESProBackupSession = false
+        esproUsername = ""
+        esproNeedsReauthentication = false
+        if isUsingFallbackData {
+            fallbackStatusMessage = nil
+        }
     }
 
     public func endPortalSession() async {
@@ -452,6 +497,7 @@ public final class AttendanceStore {
     // MARK: - Private Async Workers
 
     private func syncBundle(year: Int, monthIndex: Int, credentials: PortalCredentials) async {
+        // 1. Always attempt KnowledgePro as primary source first.
         do {
             let bundle = try await client.fetchSyncBundle(
                 selectedYear: year,
@@ -463,24 +509,98 @@ public final class AttendanceStore {
             currentMonthSnapshot = bundle.current
             try? cache.save(bundle.selected)
             try? cache.save(bundle.current)
+            isUsingFallbackData = false
+            fallbackStatusMessage = nil
+            isSingleSessionConflict = false
+            authBlocked = false
             autoRetryAttempt = 0
             nextRetryAt = nil
             errorMessage = nil
             publishWidgetSnapshot()
+            return
         } catch let kpError as KnowledgeProError {
             authBlocked = kpError.isAuthBlocker
             isSingleSessionConflict = (kpError == .alreadyLoggedInElsewhere)
-            errorMessage = kpError.localizedDescription
-            if kpError.isRetryableNetworkError {
-                scheduleAutoRetry()
-            } else {
-                retryTask?.cancel()
-                nextRetryAt = nil
-                autoRetryAttempt = 0
-            }
+            let kpRetryable = kpError.isRetryableNetworkError
+            await handlePrimaryFailure(
+                reason: kpError.localizedDescription,
+                retryable: kpRetryable,
+                year: year,
+                monthIndex: monthIndex
+            )
         } catch {
-            errorMessage = error.localizedDescription
+            authBlocked = false
+            isSingleSessionConflict = false
+            await handlePrimaryFailure(
+                reason: error.localizedDescription,
+                retryable: true,
+                year: year,
+                monthIndex: monthIndex
+            )
+        }
+    }
+
+    private func handlePrimaryFailure(
+        reason kpReason: String,
+        retryable kpRetryable: Bool,
+        year: Int,
+        monthIndex: Int
+    ) async {
+        // 2. Only when KnowledgePro fails, consult secondary ESPro backup if connected & enabled.
+        if esproFallbackEnabled, let esproSession = try? keychain.loadESProSession() {
+            do {
+                let fallbackProfile = currentMonthSnapshot?.profile ?? snapshot?.profile
+                let esproBundle = try await esproClient.fetchSyncBundle(
+                    selectedYear: year,
+                    selectedMonthIndex: monthIndex,
+                    session: esproSession,
+                    fallbackProfile: fallbackProfile
+                )
+                if esproBundle.updatedSession != esproSession {
+                    try? keychain.saveESProSession(esproBundle.updatedSession)
+                    esproUsername = esproBundle.updatedSession.loginId.isEmpty
+                        ? esproBundle.updatedSession.userName
+                        : esproBundle.updatedSession.loginId
+                }
+                snapshot = esproBundle.selected
+                currentMonthSnapshot = esproBundle.current
+                try? cache.save(esproBundle.selected)
+                try? cache.save(esproBundle.current)
+                isUsingFallbackData = true
+                esproNeedsReauthentication = false
+                fallbackStatusMessage = "Showing ESPro backup (\(kpReason)). KnowledgePro remains primary and will retake control when available."
+                errorMessage = nil
+                publishWidgetSnapshot()
+
+                if kpRetryable {
+                    scheduleAutoRetry()
+                } else {
+                    retryTask?.cancel()
+                    nextRetryAt = nil
+                    autoRetryAttempt = 0
+                }
+                return
+            } catch let esproErr as ESProError {
+                if esproErr == .sessionExpired {
+                    esproNeedsReauthentication = true
+                }
+                isUsingFallbackData = (snapshot?.source == .esproFallback)
+                errorMessage = "\(kpReason) (ESPro backup unavailable: \(esproErr.localizedDescription))"
+            } catch {
+                isUsingFallbackData = (snapshot?.source == .esproFallback)
+                errorMessage = "\(kpReason) (ESPro backup unavailable: \(error.localizedDescription))"
+            }
+        } else {
+            isUsingFallbackData = (snapshot?.source == .esproFallback)
+            errorMessage = kpReason
+        }
+
+        if kpRetryable {
             scheduleAutoRetry()
+        } else {
+            retryTask?.cancel()
+            nextRetryAt = nil
+            autoRetryAttempt = 0
         }
     }
 
@@ -588,6 +708,7 @@ public final class AttendanceStore {
                 payPeriodProjectedPct: payPeriodEvaluation?.projectedPercentage,
                 payPeriodLeaveBudgetDays: payPeriodEvaluation?.remainingLeaveBudgetWeight,
                 payPeriodTitle: payPeriodEvaluation?.period.displayTitle,
+                dataSource: currentMonthSnapshot?.source ?? snapshot?.source,
                 syncedAt: Date()
             )
             SharedWidgetStorage.save(shared)
@@ -625,6 +746,7 @@ public final class AttendanceStore {
                 payPeriodProjectedPct: payPeriodEvaluation?.projectedPercentage,
                 payPeriodLeaveBudgetDays: payPeriodEvaluation?.remainingLeaveBudgetWeight,
                 payPeriodTitle: payPeriodEvaluation?.period.displayTitle,
+                dataSource: currentMonthSnapshot?.source ?? snapshot?.source,
                 syncedAt: Date()
             )
             SharedWidgetStorage.save(shared)
@@ -641,5 +763,6 @@ public final class AttendanceStore {
         defaults.set(notificationsEnabled, forKey: Keys.notifications)
         defaults.set(menuBarMode.rawValue, forKey: Keys.menuBarMode)
         defaults.set(releaseSessionAfterSync, forKey: Keys.releaseAfterSync)
+        defaults.set(esproFallbackEnabled, forKey: Keys.esproFallbackEnabled)
     }
 }

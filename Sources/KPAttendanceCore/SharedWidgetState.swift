@@ -26,6 +26,7 @@ public struct SharedPunchSnapshot: Codable, Equatable, Sendable {
     public let payPeriodProjectedPct: Double?
     public let payPeriodLeaveBudgetDays: Double?
     public let payPeriodTitle: String?
+    public let dataSource: AttendanceDataSource?
     public let syncedAt: Date
 
     public init(
@@ -47,6 +48,7 @@ public struct SharedPunchSnapshot: Codable, Equatable, Sendable {
         payPeriodProjectedPct: Double?,
         payPeriodLeaveBudgetDays: Double?,
         payPeriodTitle: String?,
+        dataSource: AttendanceDataSource? = nil,
         syncedAt: Date = Date()
     ) {
         self.employeeName = employeeName
@@ -67,6 +69,7 @@ public struct SharedPunchSnapshot: Codable, Equatable, Sendable {
         self.payPeriodProjectedPct = payPeriodProjectedPct
         self.payPeriodLeaveBudgetDays = payPeriodLeaveBudgetDays
         self.payPeriodTitle = payPeriodTitle
+        self.dataSource = dataSource
         self.syncedAt = syncedAt
     }
 

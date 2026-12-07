@@ -584,4 +584,110 @@ struct KPAttendanceCoreTests {
         #expect(status.defaultGroupIdentifier == SharedWidgetStorage.appGroupIdentifier)
         #expect(!status.detailMessage.isEmpty)
     }
+
+    @Test("ESProAttendanceParser parses active, completed, absent, holiday, and Sunday JSON rows")
+    func esproAttendanceParserRows() throws {
+        let now = makeISTDate(year: 2026, month: 12, day: 7, hour: 13, minute: 30, second: 0)
+        let json = """
+        [
+          {
+            "attendanceDate": "07-Dec-2026",
+            "inTime": "08:50:00",
+            "outTime": "-",
+            "totalHours": "-",
+            "statusName": "Present"
+          },
+          {
+            "attendanceDate": "06-Dec-2026",
+            "inTime": "11:28:00",
+            "outTime": "17:15:00",
+            "totalHours": "05:47:00",
+            "statusName": "Sunday"
+          },
+          {
+            "attendanceDate": "05-Dec-2026",
+            "inTime": "08:21:00",
+            "outTime": "12:46:00",
+            "totalHours": "04:01:00",
+            "statusName": "Present"
+          },
+          {
+            "attendanceDate": "04-Nov-2026",
+            "inTime": null,
+            "outTime": "15:57:00",
+            "totalHours": "00:00:00",
+            "statusName": "Absent"
+          },
+          {
+            "attendanceDate": "01-Nov-2026",
+            "inTime": null,
+            "outTime": null,
+            "totalHours": null,
+            "statusName": "Holiday"
+          }
+        ]
+        """
+        let days = try ESProAttendanceParser.parseAttendanceRows(data: Data(json.utf8), referenceNow: now)
+        #expect(days.count == 5)
+
+        let dec7 = days.first { $0.dateString == "07-12-2026" }
+        #expect(dec7?.status == .inProgress)
+        #expect(dec7?.inDate != nil)
+        #expect(dec7?.outDate == nil)
+        #expect(dec7?.reportedDuration == nil)
+
+        let dec6 = days.first { $0.dateString == "06-12-2026" }
+        #expect(dec6?.status == .sunday)
+        #expect(dec6?.reportedDuration == TimeInterval(5 * 3600 + 47 * 60))
+
+        let dec5 = days.first { $0.dateString == "05-12-2026" }
+        #expect(dec5?.status == .present)
+        #expect(dec5?.reportedDuration == TimeInterval(4 * 3600 + 60))
+
+        let nov4 = days.first { $0.dateString == "04-11-2026" }
+        #expect(nov4?.status == .absent)
+        #expect(nov4?.inDate == nil)
+        #expect(nov4?.outDate != nil)
+
+        let nov1 = days.first { $0.dateString == "01-11-2026" }
+        #expect(nov1?.status == .holiday)
+    }
+
+    @Test("ESProAttendanceParser parses refresh token payloads and flags expired sessions")
+    func esproRefreshTokenParsing() throws {
+        let topLevel = try ESProAttendanceParser.parseRefreshTokenResponse(
+            data: Data(#"{"token":"jwt.header.sig"}"#.utf8)
+        )
+        #expect(topLevel.token == "jwt.header.sig")
+        #expect(topLevel.refreshToken == nil)
+
+        let nested = try ESProAttendanceParser.parseRefreshTokenResponse(
+            data: Data(#"{"data":{"token":"jwt2","refreshToken":"rt2"}}"#.utf8)
+        )
+        #expect(nested.token == "jwt2")
+        #expect(nested.refreshToken == "rt2")
+
+        #expect(throws: ESProError.sessionExpired) {
+            _ = try ESProAttendanceParser.parseRefreshTokenResponse(
+                data: Data(#"{"success":false,"message":"Session expired"}"#.utf8)
+            )
+        }
+    }
+
+    @Test("AttendanceSnapshot decoding preserves legacy default KnowledgePro source")
+    func attendanceSnapshotSourceBackwardCompatibility() throws {
+        let json = """
+        {
+          "profile": { "employeeId": "1000001", "employeeName": "DEMO FACULTY", "employeeCode": "" },
+          "days": [],
+          "fetchedAt": "2026-12-07T08:00:00Z",
+          "year": 2026,
+          "monthIndex": 12
+        }
+        """
+        let dec = JSONDecoder()
+        dec.dateDecodingStrategy = .iso8601
+        let snap = try dec.decode(AttendanceSnapshot.self, from: Data(json.utf8))
+        #expect(snap.source == .knowledgePro)
+    }
 }

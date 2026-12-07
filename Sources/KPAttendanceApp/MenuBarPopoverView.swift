@@ -22,6 +22,19 @@ struct MenuBarPopoverView: View {
                 recentDaysSection
             }
 
+            if store.isUsingFallbackData {
+                HStack(spacing: 6) {
+                    Image(systemName: "arrow.triangle.branch")
+                        .foregroundStyle(.blue)
+                    Text("ESPro Backup Active (KP unavailable)")
+                        .font(.caption2)
+                        .foregroundStyle(.blue)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(8)
+                .background(Color.blue.opacity(0.10), in: RoundedRectangle(cornerRadius: 8))
+            }
+
             if let error = store.errorMessage {
                 let secs = store.retryCountdownSeconds
                 HStack(spacing: 6) {

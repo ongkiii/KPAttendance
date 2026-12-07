@@ -9,6 +9,7 @@ struct iOSPayPeriodView: View {
     @State private var simFullLeaves = 0
     @State private var simHalfLeaves = 0
     @State private var showHolidaysSheet = false
+    @State private var showESProSheet = false
 
     var body: some View {
         let eval = payStore.evaluation
@@ -22,6 +23,37 @@ struct iOSPayPeriodView: View {
         NavigationStack {
             ScrollView {
                 VStack(spacing: 16) {
+                    if payStore.isUsingFallbackData {
+                        HStack(spacing: 8) {
+                            Image(systemName: "arrow.triangle.branch")
+                                .foregroundStyle(.blue)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("ESPro Secondary Backup Active")
+                                    .font(.caption.weight(.semibold))
+                                Text(payStore.fallbackStatusMessage ?? "Pay period synced from ESPro backup.")
+                                    .font(.caption2)
+                                    .foregroundStyle(.secondary)
+                            }
+                            Spacer()
+                            Button("Retry KP") {
+                                Task {
+                                    await payStore.syncPeriod(
+                                        using: store.client,
+                                        esproClient: store.esproClient,
+                                        existingProfile: store.currentMonthSnapshot?.profile ?? store.snapshot?.profile,
+                                        releaseSessionAfterSync: store.releaseSessionAfterSync,
+                                        useESProFallback: store.esproFallbackEnabled
+                                    )
+                                    store.publishWidgetSnapshot(payPeriodEvaluation: payStore.evaluation)
+                                }
+                            }
+                            .buttonStyle(.bordered)
+                            .controlSize(.small)
+                        }
+                        .padding(12)
+                        .background(Color.blue.opacity(0.10), in: RoundedRectangle(cornerRadius: 12))
+                    }
+
                     if let error = payStore.errorMessage {
                         payPeriodErrorBanner(error)
                     }
@@ -46,7 +78,10 @@ struct iOSPayPeriodView: View {
                         Task {
                             await payStore.syncPeriod(
                                 using: store.client,
-                                releaseSessionAfterSync: store.releaseSessionAfterSync
+                                esproClient: store.esproClient,
+                                existingProfile: store.currentMonthSnapshot?.profile ?? store.snapshot?.profile,
+                                releaseSessionAfterSync: store.releaseSessionAfterSync,
+                                useESProFallback: store.esproFallbackEnabled
                             )
                             store.publishWidgetSnapshot(payPeriodEvaluation: payStore.evaluation)
                         }
@@ -63,12 +98,18 @@ struct iOSPayPeriodView: View {
             .sheet(isPresented: $showHolidaysSheet) {
                 iOSHolidaysSheet(payStore: payStore)
             }
+            .sheet(isPresented: $showESProSheet) {
+                iOSESProSignInSheet(store: store)
+            }
             .task {
                 payStore.absorbCachedSnapshots()
                 if !payStore.hasCachedBothMonths {
                     await payStore.syncPeriod(
                         using: store.client,
-                        releaseSessionAfterSync: store.releaseSessionAfterSync
+                        esproClient: store.esproClient,
+                        existingProfile: store.currentMonthSnapshot?.profile ?? store.snapshot?.profile,
+                        releaseSessionAfterSync: store.releaseSessionAfterSync,
+                        useESProFallback: store.esproFallbackEnabled
                     )
                     store.publishWidgetSnapshot(payPeriodEvaluation: payStore.evaluation)
                 }
@@ -83,7 +124,7 @@ struct iOSPayPeriodView: View {
             HStack(spacing: 8) {
                 Image(systemName: countdown != nil ? "arrow.triangle.2.circlepath" : "exclamationmark.triangle.fill")
                     .foregroundStyle(countdown != nil ? .orange : .red)
-                VStack(alignment: .leading, spacing: 2) {
+                VStack(alignment: .leading, spacing: 4) {
                     Text(error)
                         .font(.caption)
                     if let countdown {
@@ -92,13 +133,22 @@ struct iOSPayPeriodView: View {
                             .foregroundStyle(.secondary)
                             .monospacedDigit()
                     }
+                    if !store.hasESProBackupSession || payStore.esproNeedsReauthentication {
+                        Button(payStore.esproNeedsReauthentication ? "Reconnect ESPro Backup" : "Connect ESPro Backup") {
+                            showESProSheet = true
+                        }
+                        .font(.caption2.weight(.semibold))
+                    }
                 }
                 Spacer()
                 Button(countdown != nil ? "Now" : "Retry") {
                     Task {
                         await payStore.syncPeriod(
                             using: store.client,
-                            releaseSessionAfterSync: store.releaseSessionAfterSync
+                            esproClient: store.esproClient,
+                            existingProfile: store.currentMonthSnapshot?.profile ?? store.snapshot?.profile,
+                            releaseSessionAfterSync: store.releaseSessionAfterSync,
+                            useESProFallback: store.esproFallbackEnabled
                         )
                         store.publishWidgetSnapshot(payPeriodEvaluation: payStore.evaluation)
                     }

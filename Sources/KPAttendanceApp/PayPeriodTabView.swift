@@ -14,6 +14,7 @@ struct PayPeriodTabView: View {
     @State private var newHolidayName: String = ""
     @State private var showAllCatalogHolidays: Bool = false
     @State private var dayFilter: DayFilter = .all
+    @State private var showESProSheet: Bool = false
 
     enum DayFilter: String, CaseIterable, Identifiable {
         case all = "All Days"
@@ -32,17 +33,45 @@ struct PayPeriodTabView: View {
             VStack(spacing: 18) {
                 headerControlsBar
 
+                if payStore.isUsingFallbackData {
+                    FallbackBannerView(
+                        message: payStore.fallbackStatusMessage ?? "Pay period updated from ESPro backup.",
+                        retryCountdownSeconds: payStore.nextRetryAt.map { max(0, Int(ceil($0.timeIntervalSince(store.now)))) },
+                        retryKPAction: {
+                            Task {
+                                await payStore.syncPeriod(
+                                    using: store.client,
+                                    esproClient: store.esproClient,
+                                    existingProfile: store.currentMonthSnapshot?.profile ?? store.snapshot?.profile,
+                                    releaseSessionAfterSync: store.releaseSessionAfterSync,
+                                    useESProFallback: store.esproFallbackEnabled
+                                )
+                                store.publishWidgetSnapshot(payPeriodEvaluation: payStore.evaluation)
+                            }
+                        }
+                    )
+                }
+
                 if let error = payStore.errorMessage {
                     let countdown = payStore.nextRetryAt.map { max(0, Int(ceil($0.timeIntervalSince(store.now)))) }
                     ErrorBannerView(
                         message: error,
                         isSingleSessionConflict: error.lowercased().contains("another active session"),
                         retryCountdownSeconds: countdown,
+                        connectESProLabel: (!store.hasESProBackupSession || payStore.esproNeedsReauthentication)
+                            ? (payStore.esproNeedsReauthentication ? "Reconnect ESPro" : "Connect ESPro Backup")
+                            : nil,
+                        connectESProAction: (!store.hasESProBackupSession || payStore.esproNeedsReauthentication)
+                            ? { showESProSheet = true }
+                            : nil,
                         retryAction: {
                             Task {
                                 await payStore.syncPeriod(
                                     using: store.client,
-                                    releaseSessionAfterSync: store.releaseSessionAfterSync
+                                    esproClient: store.esproClient,
+                                    existingProfile: store.currentMonthSnapshot?.profile ?? store.snapshot?.profile,
+                                    releaseSessionAfterSync: store.releaseSessionAfterSync,
+                                    useESProFallback: store.esproFallbackEnabled
                                 )
                                 store.publishWidgetSnapshot(payPeriodEvaluation: payStore.evaluation)
                             }
@@ -69,13 +98,19 @@ struct PayPeriodTabView: View {
             if !payStore.hasCachedBothMonths {
                 await payStore.syncPeriod(
                     using: store.client,
-                    releaseSessionAfterSync: store.releaseSessionAfterSync
+                    esproClient: store.esproClient,
+                    existingProfile: store.currentMonthSnapshot?.profile ?? store.snapshot?.profile,
+                    releaseSessionAfterSync: store.releaseSessionAfterSync,
+                    useESProFallback: store.esproFallbackEnabled
                 )
                 store.publishWidgetSnapshot(payPeriodEvaluation: payStore.evaluation)
             }
         }
         .onChange(of: store.snapshot?.fetchedAt) { _, _ in
             payStore.absorbCachedSnapshots()
+        }
+        .sheet(isPresented: $showESProSheet) {
+            ESProWebSignInSheet(store: store)
         }
     }
 
@@ -127,7 +162,10 @@ struct PayPeriodTabView: View {
                 Task {
                     await payStore.syncPeriod(
                         using: store.client,
-                        releaseSessionAfterSync: store.releaseSessionAfterSync
+                        esproClient: store.esproClient,
+                        existingProfile: store.currentMonthSnapshot?.profile ?? store.snapshot?.profile,
+                        releaseSessionAfterSync: store.releaseSessionAfterSync,
+                        useESProFallback: store.esproFallbackEnabled
                     )
                     store.publishWidgetSnapshot(payPeriodEvaluation: payStore.evaluation)
                 }

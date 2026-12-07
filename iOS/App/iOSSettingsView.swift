@@ -49,6 +49,8 @@ struct iOSSettingsView: View {
                     }
                 }
 
+                iOSESProBackupSection(store: store)
+
                 iOSWidgetSyncStatusSection(store: store)
 
                 iOSAboutUpdatesSection(
@@ -65,6 +67,53 @@ struct iOSSettingsView: View {
                 satMin = Int((store.policy.saturdayTargetSeconds / 60).rounded())
                 halfDayMin = Int((store.policy.halfDayTargetSeconds / 60).rounded())
             }
+        }
+    }
+}
+
+private struct iOSESProBackupSection: View {
+    @Bindable var store: AttendanceStore
+    @State private var showSignInSheet = false
+
+    var body: some View {
+        Section("ESPro Backup (Secondary Fallback)") {
+            Toggle("Use ESPro when KnowledgePro fails", isOn: $store.esproFallbackEnabled)
+
+            LabeledContent("Backup Status") {
+                if store.hasESProBackupSession {
+                    if store.esproNeedsReauthentication {
+                        Text("Expired — Reconnect")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(.orange)
+                    } else {
+                        let label = store.esproUsername.isEmpty ? "Connected" : "Connected (\(store.esproUsername))"
+                        Text(label)
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(.green)
+                    }
+                } else {
+                    Text("Not Connected")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            }
+
+            Text("KnowledgePro stays primary. ESPro is queried only if KP fails due to login locks or timeouts.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+
+            Button(store.hasESProBackupSession ? "Reconnect ESPro Session" : "Connect ESPro Backup") {
+                showSignInSheet = true
+            }
+
+            if store.hasESProBackupSession {
+                Button("Disconnect ESPro Backup", role: .destructive) {
+                    store.clearESProSession()
+                }
+            }
+        }
+        .sheet(isPresented: $showSignInSheet) {
+            iOSESProSignInSheet(store: store)
         }
     }
 }

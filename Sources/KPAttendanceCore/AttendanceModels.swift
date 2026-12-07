@@ -196,6 +196,18 @@ public struct AttendanceDay: Identifiable, Equatable, Codable, Sendable {
     }
 }
 
+public enum AttendanceDataSource: String, Codable, Equatable, Sendable {
+    case knowledgePro
+    case esproFallback
+
+    public var badgeTitle: String {
+        switch self {
+        case .knowledgePro: return "KnowledgePro"
+        case .esproFallback: return "ESPro Backup"
+        }
+    }
+}
+
 public struct AttendanceSnapshot: Codable, Equatable, Sendable {
     public let profile: EmployeeProfile
     public let days: [AttendanceDay]
@@ -203,6 +215,17 @@ public struct AttendanceSnapshot: Codable, Equatable, Sendable {
     public let fetchedAt: Date
     public let year: Int
     public let monthIndex: Int // 1...12
+    public let source: AttendanceDataSource
+
+    private enum CodingKeys: String, CodingKey {
+        case profile
+        case days
+        case serverPresentTimeMillis
+        case fetchedAt
+        case year
+        case monthIndex
+        case source
+    }
 
     public init(
         profile: EmployeeProfile,
@@ -210,7 +233,8 @@ public struct AttendanceSnapshot: Codable, Equatable, Sendable {
         serverPresentTimeMillis: Int64? = nil,
         fetchedAt: Date = Date(),
         year: Int,
-        monthIndex: Int
+        monthIndex: Int,
+        source: AttendanceDataSource = .knowledgePro
     ) {
         self.profile = profile
         self.days = days
@@ -218,6 +242,18 @@ public struct AttendanceSnapshot: Codable, Equatable, Sendable {
         self.fetchedAt = fetchedAt
         self.year = year
         self.monthIndex = monthIndex
+        self.source = source
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        profile = try c.decode(EmployeeProfile.self, forKey: .profile)
+        days = try c.decode([AttendanceDay].self, forKey: .days)
+        serverPresentTimeMillis = try c.decodeIfPresent(Int64.self, forKey: .serverPresentTimeMillis)
+        fetchedAt = try c.decode(Date.self, forKey: .fetchedAt)
+        year = try c.decode(Int.self, forKey: .year)
+        monthIndex = try c.decode(Int.self, forKey: .monthIndex)
+        source = try c.decodeIfPresent(AttendanceDataSource.self, forKey: .source) ?? .knowledgePro
     }
 }
 

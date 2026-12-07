@@ -153,6 +153,15 @@ struct DesktopWidgetView: View {
                         .foregroundStyle(.cyan)
                 }
 
+                if store.isUsingFallbackData {
+                    Text("ESPro")
+                        .font(.system(size: 9, weight: .bold))
+                        .foregroundStyle(.blue)
+                        .padding(.horizontal, 5)
+                        .padding(.vertical, 1)
+                        .background(Color.blue.opacity(0.15), in: Capsule())
+                }
+
                 Spacer()
             }
 

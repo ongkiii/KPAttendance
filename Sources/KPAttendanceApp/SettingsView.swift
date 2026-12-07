@@ -9,6 +9,7 @@ struct SettingsView: View {
     @State private var weekdayMinutes: Int = 420
     @State private var saturdayMinutes: Int = 240
     @State private var halfDayMinutes: Int = 240
+    @State private var showESProSheet = false
 
     var body: some View {
         Form {
@@ -123,6 +124,45 @@ struct SettingsView: View {
                 }
             }
 
+            Section("ESPro Backup (Secondary Fallback)") {
+                Toggle("Use ESPro automatically when KnowledgePro fails", isOn: $store.esproFallbackEnabled)
+
+                LabeledContent("Status") {
+                    if store.hasESProBackupSession {
+                        if store.esproNeedsReauthentication {
+                            Text("Session Expired — Reconnect")
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(.orange)
+                        } else {
+                            let label = store.esproUsername.isEmpty ? "Connected" : "Connected (\(store.esproUsername))"
+                            Text(label)
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(.green)
+                        }
+                    } else {
+                        Text("Not Connected")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+
+                Text("Strictly secondary: KnowledgePro always runs first and overwrites backup data whenever reachable. Uses Keychain-stored session tokens after interactive sign-in.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+
+                HStack {
+                    Button(store.hasESProBackupSession ? "Reconnect ESPro…" : "Connect ESPro Backup…") {
+                        showESProSheet = true
+                    }
+                    Spacer()
+                    if store.hasESProBackupSession {
+                        Button("Disconnect ESPro", role: .destructive) {
+                            store.clearESProSession()
+                        }
+                    }
+                }
+            }
+
             AboutUpdatesSection(updater: ReleaseUpdater.shared)
         }
         .formStyle(.grouped)
@@ -135,6 +175,9 @@ struct SettingsView: View {
             weekdayMinutes = Int((store.policy.weekdayTargetSeconds / 60).rounded())
             saturdayMinutes = Int((store.policy.saturdayTargetSeconds / 60).rounded())
             halfDayMinutes = Int((store.policy.halfDayTargetSeconds / 60).rounded())
+        }
+        .sheet(isPresented: $showESProSheet) {
+            ESProWebSignInSheet(store: store)
         }
     }
 }

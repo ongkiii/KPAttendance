@@ -3,6 +3,11 @@
 All notable changes to **KP Attendance** (macOS & iOS) are documented here.
 Every push to `main` automatically updates GitHub Releases and builds synchronized artifacts for both platforms (`KPAttendance-macOS.zip` and `KPAttendance-unsigned.ipa`).
 
+## [v1.1.7] - 2026-12-07
+
+### Added
+- **ESPro ERP Secondary Fallback (`ESProClient` & Interactive Sign-In):** Added strictly-secondary ESPro integration (`https://espro.christuniversity.in:81/Protected/KPServiceNew/rest/getEmpAttendance`) for both macOS and iOS. KnowledgePro always executes first and remains primary; ESPro is queried only when KnowledgePro fails (single-session conflict, login timeout, or portal outage), with automatic JWT renewal (`Public/Security/refresh`), interactive WebView sign-in sheets (supporting reCAPTCHA natively in Settings or error banners), Keychain token persistence, pay-period backup syncing, and **ESPro Backup** status indicators in the apps and widgets.
+
 ## [v1.1.6] - 2026-12-07
 
 ### Fixed

@@ -104,6 +104,14 @@ struct MacAttendanceWidgetView: View {
                             .font(.caption2)
                             .foregroundStyle(.cyan)
                     }
+                    if snap.dataSource == .esproFallback {
+                        Text("ESPro")
+                            .font(.system(size: 8, weight: .bold))
+                            .foregroundStyle(.blue)
+                            .padding(.horizontal, 4)
+                            .padding(.vertical, 1)
+                            .background(Color.blue.opacity(0.14), in: Capsule())
+                    }
                     Spacer()
                 }
 

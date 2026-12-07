@@ -9,16 +9,45 @@ struct iOSTodayView: View {
     @Bindable var liveActivity: LiveActivityManager
 
     @State private var showRulesSheet = false
+    @State private var showESProSheet = false
 
     var body: some View {
         NavigationStack {
             ScrollView {
                 VStack(spacing: 16) {
+                    if store.isUsingFallbackData {
+                        HStack(spacing: 8) {
+                            Image(systemName: "arrow.triangle.branch")
+                                .foregroundStyle(.blue)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("ESPro Secondary Backup Active")
+                                    .font(.caption.weight(.semibold))
+                                Text(store.fallbackStatusMessage ?? "Showing ESPro backup while KnowledgePro is unavailable.")
+                                    .font(.caption2)
+                                    .foregroundStyle(.secondary)
+                                if let secs = store.retryCountdownSeconds {
+                                    Text(secs > 0 ? "Retrying KP in \(secs)s…" : "Retrying KP now…")
+                                        .font(.caption2)
+                                        .foregroundStyle(.secondary)
+                                        .monospacedDigit()
+                                }
+                            }
+                            Spacer()
+                            Button("Retry KP") {
+                                Task { await store.refreshAll() }
+                            }
+                            .buttonStyle(.bordered)
+                            .controlSize(.small)
+                        }
+                        .padding(12)
+                        .background(Color.blue.opacity(0.10), in: RoundedRectangle(cornerRadius: 12))
+                    }
+
                     if let error = store.errorMessage {
                         HStack(spacing: 8) {
                             Image(systemName: store.retryCountdownSeconds != nil ? "arrow.triangle.2.circlepath" : "exclamationmark.triangle.fill")
                                 .foregroundStyle(store.retryCountdownSeconds != nil ? .orange : .red)
-                            VStack(alignment: .leading, spacing: 2) {
+                            VStack(alignment: .leading, spacing: 4) {
                                 Text(error)
                                     .font(.caption)
                                 if let secs = store.retryCountdownSeconds {
@@ -26,6 +55,12 @@ struct iOSTodayView: View {
                                         .font(.caption2)
                                         .foregroundStyle(.secondary)
                                         .monospacedDigit()
+                                }
+                                if !store.hasESProBackupSession || store.esproNeedsReauthentication {
+                                    Button(store.esproNeedsReauthentication ? "Reconnect ESPro Backup" : "Connect ESPro Backup") {
+                                        showESProSheet = true
+                                    }
+                                    .font(.caption2.weight(.semibold))
                                 }
                             }
                             Spacer()
@@ -76,6 +111,9 @@ struct iOSTodayView: View {
             }
             .sheet(isPresented: $showRulesSheet) {
                 iOSRulesSheet(policy: $store.policy)
+            }
+            .sheet(isPresented: $showESProSheet) {
+                iOSESProSignInSheet(store: store)
             }
         }
     }

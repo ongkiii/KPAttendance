@@ -5,15 +5,30 @@ import KPAttendanceCore
 
 struct OverviewTabView: View {
     @Bindable var store: AttendanceStore
+    @State private var showESProSheet = false
 
     var body: some View {
         ScrollView {
             VStack(spacing: 18) {
+                if store.isUsingFallbackData {
+                    FallbackBannerView(
+                        message: store.fallbackStatusMessage ?? "Showing secondary ESPro backup data.",
+                        retryCountdownSeconds: store.retryCountdownSeconds,
+                        retryKPAction: { Task { await store.refreshAll() } }
+                    )
+                }
+
                 if let error = store.errorMessage {
                     ErrorBannerView(
                         message: error,
                         isSingleSessionConflict: store.isSingleSessionConflict,
                         retryCountdownSeconds: store.retryCountdownSeconds,
+                        connectESProLabel: (!store.hasESProBackupSession || store.esproNeedsReauthentication)
+                            ? (store.esproNeedsReauthentication ? "Reconnect ESPro" : "Connect ESPro Backup")
+                            : nil,
+                        connectESProAction: (!store.hasESProBackupSession || store.esproNeedsReauthentication)
+                            ? { showESProSheet = true }
+                            : nil,
                         retryAction: { Task { await store.refreshAll() } }
                     )
                 }
@@ -29,6 +44,9 @@ struct OverviewTabView: View {
                 recentEntriesPreviewCard
             }
             .padding(22)
+        }
+        .sheet(isPresented: $showESProSheet) {
+            ESProWebSignInSheet(store: store)
         }
     }
 
@@ -479,10 +497,46 @@ struct LegendDot: View {
     }
 }
 
+struct FallbackBannerView: View {
+    let message: String
+    var retryCountdownSeconds: Int? = nil
+    let retryKPAction: () -> Void
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Image(systemName: "arrow.triangle.branch")
+                .foregroundStyle(.blue)
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(spacing: 6) {
+                    Text("ESPro Secondary Backup")
+                        .font(.subheadline.weight(.semibold))
+                    if let secs = retryCountdownSeconds {
+                        Text(secs > 0 ? "• Retrying KP in \(secs)s" : "• Retrying KP now")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .monospacedDigit()
+                    }
+                }
+                Text(message)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            Spacer()
+            Button("Retry KP", action: retryKPAction)
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+        }
+        .padding(12)
+        .background(Color.blue.opacity(0.10), in: RoundedRectangle(cornerRadius: 12))
+    }
+}
+
 struct ErrorBannerView: View {
     let message: String
     var isSingleSessionConflict: Bool = false
     var retryCountdownSeconds: Int? = nil
+    var connectESProLabel: String? = nil
+    var connectESProAction: (() -> Void)? = nil
     let retryAction: () -> Void
 
     var body: some View {
@@ -501,6 +555,11 @@ struct ErrorBannerView: View {
                 }
             }
             Spacer()
+            if let connectESProAction, let connectESProLabel {
+                Button(connectESProLabel, action: connectESProAction)
+                    .buttonStyle(.borderedProminent)
+                    .controlSize(.small)
+            }
             if isSingleSessionConflict {
                 Button("End Browser Session") {
                     if let url = URL(string: "https://kp.christuniversity.in/KnowledgePro/LogoutAction.do?method=logout") {

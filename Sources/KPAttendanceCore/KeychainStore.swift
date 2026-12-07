@@ -11,6 +11,32 @@ public struct PortalCredentials: Codable, Equatable, Sendable {
     }
 }
 
+/// Authenticated ESPro ERP fallback session captured after interactive sign-in.
+public struct ESProSession: Codable, Equatable, Sendable {
+    public var token: String
+    public var refreshToken: String
+    public var campusIds: String
+    public var loginId: String
+    public var userName: String
+    public var capturedAt: Date
+
+    public init(
+        token: String,
+        refreshToken: String,
+        campusIds: String = "2",
+        loginId: String = "",
+        userName: String = "",
+        capturedAt: Date = Date()
+    ) {
+        self.token = token
+        self.refreshToken = refreshToken
+        self.campusIds = campusIds
+        self.loginId = loginId
+        self.userName = userName
+        self.capturedAt = capturedAt
+    }
+}
+
 public enum KeychainError: Error, LocalizedError, Equatable {
     case encodingFailed
     case unexpectedStatus(OSStatus)
@@ -28,21 +54,46 @@ public enum KeychainError: Error, LocalizedError, Equatable {
     }
 }
 
-/// Persists KnowledgePro portal credentials securely in macOS Keychain.
+/// Persists KnowledgePro portal credentials and secondary ESPro fallback session securely in Keychain.
 public final class KeychainStore: @unchecked Sendable {
     private let service: String
     private let accountKey = "knowledgepro.portal.credentials"
+    private let esproAccountKey = "espro.portal.session"
 
     public init(service: String = "com.angkit.KPAttendance") {
         self.service = service
     }
 
     public func save(_ credentials: PortalCredentials) throws {
-        let data = try JSONEncoder().encode(credentials)
+        try saveItem(credentials, account: accountKey)
+    }
+
+    public func load() throws -> PortalCredentials? {
+        try loadItem(PortalCredentials.self, account: accountKey)
+    }
+
+    public func clear() throws {
+        try clearItem(account: accountKey)
+    }
+
+    public func saveESProSession(_ session: ESProSession) throws {
+        try saveItem(session, account: esproAccountKey)
+    }
+
+    public func loadESProSession() throws -> ESProSession? {
+        try loadItem(ESProSession.self, account: esproAccountKey)
+    }
+
+    public func clearESProSession() throws {
+        try clearItem(account: esproAccountKey)
+    }
+
+    private func saveItem<T: Encodable>(_ value: T, account: String) throws {
+        let data = try JSONEncoder().encode(value)
         let query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: service,
-            kSecAttrAccount as String: accountKey
+            kSecAttrAccount as String: account
         ]
 
         let attributes: [String: Any] = [
@@ -64,11 +115,11 @@ public final class KeychainStore: @unchecked Sendable {
         }
     }
 
-    public func load() throws -> PortalCredentials? {
+    private func loadItem<T: Decodable>(_ type: T.Type, account: String) throws -> T? {
         let query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: service,
-            kSecAttrAccount as String: accountKey,
+            kSecAttrAccount as String: account,
             kSecReturnData as String: true,
             kSecMatchLimit as String: kSecMatchLimitOne
         ]
@@ -84,14 +135,14 @@ public final class KeychainStore: @unchecked Sendable {
         guard let data = item as? Data else {
             return nil
         }
-        return try JSONDecoder().decode(PortalCredentials.self, from: data)
+        return try JSONDecoder().decode(T.self, from: data)
     }
 
-    public func clear() throws {
+    private func clearItem(account: String) throws {
         let query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: service,
-            kSecAttrAccount as String: accountKey
+            kSecAttrAccount as String: account
         ]
         let status = SecItemDelete(query as CFDictionary)
         guard status == errSecSuccess || status == errSecItemNotFound else {

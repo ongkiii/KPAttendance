@@ -20,6 +20,9 @@ public final class PayPeriodStore {
     public private(set) var lastSyncedAt: Date?
     public private(set) var errorMessage: String?
     public private(set) var nextRetryAt: Date?
+    public private(set) var isUsingFallbackData: Bool = false
+    public private(set) var fallbackStatusMessage: String?
+    public private(set) var esproNeedsReauthentication: Bool = false
 
     @ObservationIgnored private let defaults = UserDefaults.standard
     @ObservationIgnored private let cache = AttendanceCache()
@@ -90,9 +93,13 @@ public final class PayPeriodStore {
 
     /// Syncs both calendar months that overlap `selectedPeriod` (28th prev month -> 27th end month)
     /// using the shared `KnowledgeProClient` actor so single-session locks are respected.
+    /// Falls back strictly secondarily to `ESProClient` only when KnowledgePro fails.
     public func syncPeriod(
         using client: KnowledgeProClient,
-        releaseSessionAfterSync: Bool
+        esproClient: ESProClient? = nil,
+        existingProfile: EmployeeProfile? = nil,
+        releaseSessionAfterSync: Bool,
+        useESProFallback: Bool = true
     ) async {
         guard let creds = try? keychain.load() else {
             errorMessage = "Sign in first to sync KnowledgePro records."
@@ -145,27 +152,107 @@ public final class PayPeriodStore {
             lastSyncedAt = Date()
             retryAttempt = 0
             nextRetryAt = nil
+            isUsingFallbackData = false
+            fallbackStatusMessage = nil
             errorMessage = nil
         } catch let kpError as KnowledgeProError {
             if releaseSessionAfterSync {
                 await client.logoutFromServer()
             }
-            errorMessage = kpError.localizedDescription
-            if kpError.isRetryableNetworkError {
-                scheduleAutoRetry(using: client, releaseSessionAfterSync: releaseSessionAfterSync)
-            }
+            await handlePeriodPrimaryFailure(
+                reason: kpError.localizedDescription,
+                retryable: kpError.isRetryableNetworkError,
+                using: client,
+                esproClient: esproClient,
+                existingProfile: existingProfile,
+                releaseSessionAfterSync: releaseSessionAfterSync,
+                useESProFallback: useESProFallback
+            )
         } catch {
             if releaseSessionAfterSync {
                 await client.logoutFromServer()
             }
-            errorMessage = error.localizedDescription
-            scheduleAutoRetry(using: client, releaseSessionAfterSync: releaseSessionAfterSync)
+            await handlePeriodPrimaryFailure(
+                reason: error.localizedDescription,
+                retryable: true,
+                using: client,
+                esproClient: esproClient,
+                existingProfile: existingProfile,
+                releaseSessionAfterSync: releaseSessionAfterSync,
+                useESProFallback: useESProFallback
+            )
         }
 
         isSyncing = false
     }
 
-    private func scheduleAutoRetry(using client: KnowledgeProClient, releaseSessionAfterSync: Bool) {
+    private func handlePeriodPrimaryFailure(
+        reason kpReason: String,
+        retryable kpRetryable: Bool,
+        using client: KnowledgeProClient,
+        esproClient: ESProClient?,
+        existingProfile: EmployeeProfile?,
+        releaseSessionAfterSync: Bool,
+        useESProFallback: Bool
+    ) async {
+        if useESProFallback, let esproClient, let esproSession = try? keychain.loadESProSession() {
+            do {
+                let res = try await esproClient.fetchRecentWindowSnapshots(
+                    session: esproSession,
+                    fallbackProfile: existingProfile
+                )
+                if res.updatedSession != esproSession {
+                    try? keychain.saveESProSession(res.updatedSession)
+                }
+                for snap in res.snapshots {
+                    try? cache.save(snap)
+                }
+                mergeSnapshots(res.snapshots)
+                lastSyncedAt = Date()
+                isUsingFallbackData = true
+                esproNeedsReauthentication = false
+                fallbackStatusMessage = "Pay period updated from ESPro backup (\(kpReason))."
+                errorMessage = nil
+                if kpRetryable {
+                    scheduleAutoRetry(
+                        using: client,
+                        esproClient: esproClient,
+                        existingProfile: existingProfile,
+                        releaseSessionAfterSync: releaseSessionAfterSync,
+                        useESProFallback: useESProFallback
+                    )
+                }
+                return
+            } catch let esproErr as ESProError {
+                if esproErr == .sessionExpired {
+                    esproNeedsReauthentication = true
+                }
+                errorMessage = "\(kpReason) (ESPro backup unavailable: \(esproErr.localizedDescription))"
+            } catch {
+                errorMessage = "\(kpReason) (ESPro backup unavailable: \(error.localizedDescription))"
+            }
+        } else {
+            errorMessage = kpReason
+        }
+
+        if kpRetryable {
+            scheduleAutoRetry(
+                using: client,
+                esproClient: esproClient,
+                existingProfile: existingProfile,
+                releaseSessionAfterSync: releaseSessionAfterSync,
+                useESProFallback: useESProFallback
+            )
+        }
+    }
+
+    private func scheduleAutoRetry(
+        using client: KnowledgeProClient,
+        esproClient: ESProClient? = nil,
+        existingProfile: EmployeeProfile? = nil,
+        releaseSessionAfterSync: Bool,
+        useESProFallback: Bool = true
+    ) {
         retryTask?.cancel()
         let delay = Self.retryDelaysSeconds[min(retryAttempt, Self.retryDelaysSeconds.count - 1)]
         retryAttempt += 1
@@ -174,7 +261,13 @@ public final class PayPeriodStore {
             try? await Task.sleep(for: .seconds(delay))
             guard let self, !Task.isCancelled else { return }
             self.nextRetryAt = nil
-            await self.syncPeriod(using: client, releaseSessionAfterSync: releaseSessionAfterSync)
+            await self.syncPeriod(
+                using: client,
+                esproClient: esproClient,
+                existingProfile: existingProfile,
+                releaseSessionAfterSync: releaseSessionAfterSync,
+                useESProFallback: useESProFallback
+            )
         }
     }
 
