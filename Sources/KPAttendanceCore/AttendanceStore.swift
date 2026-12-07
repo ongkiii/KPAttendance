@@ -268,6 +268,7 @@ public final class AttendanceStore {
             currentMonthSnapshot = cachedCurrent
             snapshot = cachedCurrent
         }
+        publishWidgetSnapshot()
 
         if hasSavedCredentials {
             if notificationsEnabled {

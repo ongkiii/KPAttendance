@@ -1,4 +1,7 @@
 import Foundation
+#if os(macOS)
+import Darwin
+#endif
 #if canImport(WidgetKit)
 import WidgetKit
 #endif
@@ -88,15 +91,19 @@ public enum SharedWidgetStorage {
     }
 
     private static var sharedContainerDirectoryURL: URL? {
-        if let container = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: appGroupIdentifier) {
-            return container
-        }
         #if os(macOS)
-        return FileManager.default.homeDirectoryForCurrentUser
-            .appendingPathComponent("Library/Group Containers", isDirectory: true)
-            .appendingPathComponent(appGroupIdentifier, isDirectory: true)
+        let realHome: URL = {
+            if let pw = getpwuid(getuid()), let dir = pw.pointee.pw_dir {
+                return URL(fileURLWithPath: String(cString: dir), isDirectory: true)
+            }
+            return FileManager.default.homeDirectoryForCurrentUser
+        }()
+        return realHome
+            .appendingPathComponent("Library", isDirectory: true)
+            .appendingPathComponent("Application Support", isDirectory: true)
+            .appendingPathComponent("KPAttendance", isDirectory: true)
         #else
-        return nil
+        return FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: appGroupIdentifier)
         #endif
     }
 
