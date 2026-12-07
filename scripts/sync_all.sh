@@ -15,14 +15,22 @@ SDKROOT=/Library/Developer/CommandLineTools/SDKs/MacOSX26.5.sdk \
   -Xlinker -rpath -Xlinker /Library/Developer/CommandLineTools/Library/Developer/Frameworks
 
 echo "2/4 Building and installing /Applications/KP Attendance.app..."
+LSREGISTER="/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister"
 "$ROOT_DIR/scripts/build_app.sh"
+pkill -x KPAttendanceApp 2>/dev/null || true
+pkill -x KPAttendanceMacWidgets 2>/dev/null || true
+sleep 0.5
 rm -rf "/Applications/KP Attendance.app"
 ditto "$ROOT_DIR/build/KP Attendance.app" "/Applications/KP Attendance.app"
+"$LSREGISTER" -u "$ROOT_DIR/build/KP Attendance.app" >/dev/null 2>&1 || true
+rm -rf "$ROOT_DIR/build/KP Attendance.app"
 codesign --verify --deep --strict "/Applications/KP Attendance.app"
-/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f -R "/Applications/KP Attendance.app"
+"$LSREGISTER" -f -R "/Applications/KP Attendance.app"
 pluginkit -a "/Applications/KP Attendance.app/Contents/PlugIns/KPAttendanceMacWidgets.appex" 2>/dev/null || true
-pkill -x KPAttendanceApp 2>/dev/null || true
-open "/Applications/KP Attendance.app"
+pluginkit -e use -p com.apple.widgetkit-extension -i com.angkit.KPAttendance.widgets 2>/dev/null || true
+killall chronod 2>/dev/null || true
+sleep 1
+open -a "/Applications/KP Attendance.app"
 
 echo "3/4 Checking GitHub Release status for latest iOS IPA..."
 if command -v gh >/dev/null 2>&1; then

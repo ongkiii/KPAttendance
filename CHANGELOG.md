@@ -3,6 +3,11 @@
 All notable changes to **KP Attendance** (macOS & iOS) are documented here.
 Every push to `main` automatically updates GitHub Releases and builds synchronized artifacts for both platforms (`KPAttendance-macOS.zip` and `KPAttendance-unsigned.ipa`).
 
+## [v1.1.8] - 2026-12-07
+
+### Fixed
+- **macOS Widget Live Timeline Rendering (`chronod` & LaunchServices):** Fixed the macOS Notification Center widget getting stuck on its redacted placeholder skeleton across in-place app updates (`ValidationError.bundleStubNotSupported` / `LaunchServices` version mismatch). Ensured pre-commit/CI builds monotonically advance `CFBundleVersion`, unregister duplicate `build/` app bundles, terminate stale widget extension processes on update, refresh `lsregister` + `pluginkit` + `chronod`, and fall back cleanly in `getSnapshot` previews.
+
 ## [v1.1.7] - 2026-12-07
 
 ### Added

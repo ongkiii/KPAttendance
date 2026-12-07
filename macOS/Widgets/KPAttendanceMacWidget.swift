@@ -35,7 +35,13 @@ struct MacAttendanceProvider: TimelineProvider {
     }
 
     func getSnapshot(in context: Context, completion: @escaping (MacAttendanceEntry) -> Void) {
-        completion(MacAttendanceEntry(date: Date(), snapshot: SharedWidgetStorage.load()))
+        if let snap = SharedWidgetStorage.load() {
+            completion(MacAttendanceEntry(date: Date(), snapshot: snap))
+        } else if context.isPreview {
+            completion(placeholder(in: context))
+        } else {
+            completion(MacAttendanceEntry(date: Date(), snapshot: nil))
+        }
     }
 
     func getTimeline(in context: Context, completion: @escaping (Timeline<MacAttendanceEntry>) -> Void) {

@@ -17,7 +17,14 @@ cd "$ROOT_DIR"
 
 APP_VERSION="${APP_VERSION:-$(tr -d '[:space:]' < "$ROOT_DIR/VERSION" 2>/dev/null || echo "1.1.3")}"
 APP_VERSION="${APP_VERSION#v}"
-BUILD_NUMBER="${BUILD_NUMBER:-$(git -C "$ROOT_DIR" rev-list --count HEAD 2>/dev/null || echo "1")}"
+if [[ -z "${BUILD_NUMBER:-}" ]]; then
+  COMMIT_COUNT="$(git -C "$ROOT_DIR" rev-list --count HEAD 2>/dev/null || echo "1")"
+  if [[ -n "$(git -C "$ROOT_DIR" status --porcelain 2>/dev/null || true)" ]]; then
+    BUILD_NUMBER=$((COMMIT_COUNT + 1))
+  else
+    BUILD_NUMBER="$COMMIT_COUNT"
+  fi
+fi
 
 # If CommandLineTools is active and MacOSX26.5.sdk is available (without Xcode's SwiftUIMacros),
 # use MacOSX26.5.sdk so SwiftUI compiles cleanly with Apple Command Line Tools.
