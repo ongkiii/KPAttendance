@@ -52,7 +52,8 @@ def main() -> int:
     repo = os.environ.get("GITHUB_REPOSITORY", "ongkiii/KPAttendance")
     app_version = os.environ["APP_VERSION"]
     release_tag = os.environ["RELEASE_TAG"]
-    ipa_path = root / "build" / "KPAttendance-unsigned.ipa"
+    ipa_name = os.environ.get("IOS_IPA_NAME") or f"KPAttendance-{release_tag}-unsigned.ipa"
+    ipa_path = root / "build" / ipa_name
     notes_path = root / "build" / "RELEASE_NOTES.md"
 
     if not ipa_path.exists():
@@ -62,7 +63,7 @@ def main() -> int:
     ipa_size = ipa_path.stat().st_size
     now_iso = dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     notes_text = notes_path.read_text().strip() if notes_path.exists() else f"Release {release_tag}"
-    download_url = f"https://github.com/{repo}/releases/download/{release_tag}/KPAttendance-unsigned.ipa"
+    download_url = f"https://github.com/{repo}/releases/download/{release_tag}/{ipa_name}"
     icon_url = f"https://raw.githubusercontent.com/{repo}/main/assets/icon.png"
 
     latest_version_entry = {

@@ -1,7 +1,12 @@
 # Changelog
 
 All notable changes to **KP Attendance** (macOS & iOS) are documented here.
-Every push to `main` automatically updates GitHub Releases and builds synchronized artifacts for both platforms (`KPAttendance-macOS.zip` and `KPAttendance-unsigned.ipa`).
+Every push to `main` automatically updates GitHub Releases and builds synchronized artifacts for both platforms (`KPAttendance-v<version>-macOS.zip` and `KPAttendance-v<version>-unsigned.ipa`).
+
+## [v1.1.9] - 2026-12-07
+
+### Changed
+- **Versioned Release Asset Filenames:** Included the release version tag in all built and published GitHub Release archives (`KPAttendance-v<version>-macOS.zip` and `KPAttendance-v<version>-unsigned.ipa`) across `build_app.sh`, `build_ipa.sh`, `prepare_release.py`, `build_feather_source.py`, `sync_all.sh`, and `.github/workflows/release.yml`.
 
 ## [v1.1.8] - 2026-12-07
 

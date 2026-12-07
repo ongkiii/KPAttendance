@@ -42,7 +42,7 @@
 - Monthly overview, analytics breakdown charts, full attendance logs, and customizable work-hour policies.
 - Automatic single-session release after sync so browser portals never get locked out.
 
-### iOS App, Widgets & Live Activity (`KPAttendance-unsigned.ipa`)
+### iOS App, Widgets & Live Activity (`KPAttendance-v<version>-unsigned.ipa`)
 - **Home Screen Widgets** (`.systemSmall`, `.systemMedium`) & **Lock Screen Widgets** (`.accessoryCircular`, `.accessoryRectangular`, `.accessoryInline`).
 - **Live Activity & Dynamic Island** live shift timer and 85% cycle status.
 - Local scheduled notifications when minimum daily hours are complete.
@@ -53,15 +53,15 @@
 
 All builds are compiled automatically in GitHub Actions and published in **[Releases](https://github.com/ongkiii/KPAttendance/releases)**.
 
-### macOS (`KPAttendance-macOS.zip`)
-1. Download **`KPAttendance-macOS.zip`** from the [latest release](https://github.com/ongkiii/KPAttendance/releases/latest).
+### macOS (`KPAttendance-v<version>-macOS.zip`)
+1. Download **`KPAttendance-v<version>-macOS.zip`** from the [latest release](https://github.com/ongkiii/KPAttendance/releases/latest).
 2. Extract and drag `KP Attendance.app` to `/Applications`.
 3. Because release zips are ad-hoc signed, if macOS blocks the first open, right-click the app → **Open**, or run:
    ```bash
    xattr -dr com.apple.quarantine "/Applications/KP Attendance.app"
    ```
 
-### iOS Sideloading via Feather (`KPAttendance-unsigned.ipa`)
+### iOS Sideloading via Feather (`KPAttendance-v<version>-unsigned.ipa`)
 - **Option A — One-Tap Feather Repository (Recommended for auto-updates):**
   Add this repository URL inside **Feather** → Sources:
   ```text
@@ -69,7 +69,7 @@ All builds are compiled automatically in GitHub Actions and published in **[Rele
   ```
   Or open directly on iPhone: `feather://source/https://raw.githubusercontent.com/ongkiii/KPAttendance/feather-repo/feather-source.json`
 - **Option B — Manual IPA Import:**
-  Download **`KPAttendance-unsigned.ipa`** from [Releases](https://github.com/ongkiii/KPAttendance/releases/latest) and import it into Feather.
+  Download **`KPAttendance-v<version>-unsigned.ipa`** from [Releases](https://github.com/ongkiii/KPAttendance/releases/latest) and import it into Feather.
 
 > **Feather App Group / Live Activity Note:** Widgets and main app communicate via App Group `group.com.angkit.KPAttendance` (with a safe fallback to standard defaults inside the app if sideload signing strips App Group entitlements).
 
@@ -80,7 +80,7 @@ All builds are compiled automatically in GitHub Actions and published in **[Rele
 Every push to `main` automatically runs [`.github/workflows/release.yml`](.github/workflows/release.yml) on `macos-15`:
 1. Runs `swift test` across shared [`KPAttendanceCore`](Sources/KPAttendanceCore).
 2. Stamps the unified version from [`VERSION`](VERSION) (auto-bumping patch version when new commits arrive without a manual bump) into **both** macOS (`Info.plist`) and iOS + Widget Extension (`project.yml` / `Info.plist`).
-3. Builds **both** `KPAttendance-macOS.zip` and `KPAttendance-unsigned.ipa`.
+3. Builds **both** `KPAttendance-v<version>-macOS.zip` and `KPAttendance-v<version>-unsigned.ipa`.
 4. Updates [`CHANGELOG.md`](CHANGELOG.md), publishes a new **GitHub Release** with SHA-256 checksums, and updates the `feather-repo` feed.
 
 To sync both platforms locally from a workstation, run:

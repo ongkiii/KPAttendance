@@ -480,29 +480,29 @@ struct KPAttendanceCoreTests {
 
         let json = """
         {
-          "tag_name": "v1.1.0",
-          "name": "KP Attendance v1.1.0",
+          "tag_name": "v1.1.9",
+          "name": "KP Attendance v1.1.9",
           "body": "### Added\\n- Automated releases",
-          "html_url": "https://github.com/ongkiii/KPAttendance/releases/tag/v1.1.0",
+          "html_url": "https://github.com/ongkiii/KPAttendance/releases/tag/v1.1.9",
           "published_at": "2026-12-07T05:30:00Z",
           "assets": [
             {
-              "name": "KPAttendance-macOS.zip",
+              "name": "KPAttendance-v1.1.9-macOS.zip",
               "size": 123456,
-              "browser_download_url": "https://github.com/ongkiii/KPAttendance/releases/download/v1.1.0/KPAttendance-macOS.zip"
+              "browser_download_url": "https://github.com/ongkiii/KPAttendance/releases/download/v1.1.9/KPAttendance-v1.1.9-macOS.zip"
             },
             {
-              "name": "KPAttendance-unsigned.ipa",
+              "name": "KPAttendance-v1.1.9-unsigned.ipa",
               "size": 880123,
-              "browser_download_url": "https://github.com/ongkiii/KPAttendance/releases/download/v1.1.0/KPAttendance-unsigned.ipa"
+              "browser_download_url": "https://github.com/ongkiii/KPAttendance/releases/download/v1.1.9/KPAttendance-v1.1.9-unsigned.ipa"
             }
           ]
         }
         """
         let decoded = try JSONDecoder().decode(GitHubReleaseInfo.self, from: Data(json.utf8))
-        #expect(decoded.tagName == "v1.1.0")
-        #expect(decoded.macDownloadURL?.lastPathComponent == "KPAttendance-macOS.zip")
-        #expect(decoded.ipaDownloadURL?.lastPathComponent == "KPAttendance-unsigned.ipa")
+        #expect(decoded.tagName == "v1.1.9")
+        #expect(decoded.macDownloadURL?.lastPathComponent == "KPAttendance-v1.1.9-macOS.zip")
+        #expect(decoded.ipaDownloadURL?.lastPathComponent == "KPAttendance-v1.1.9-unsigned.ipa")
     }
 
     @Test("SharedPunchSnapshot ISO-8601 encoding preserves live punch and pay-period fields for widgets")

@@ -79,6 +79,8 @@ def main() -> int:
 
     target_version = format_semver(target_semver)
     tag_name = f"v{target_version}"
+    mac_zip_name = f"KPAttendance-{tag_name}-macOS.zip"
+    ios_ipa_name = f"KPAttendance-{tag_name}-unsigned.ipa"
 
     existing_changelog = changelog_file.read_text() if changelog_file.exists() else "# Changelog\n\n"
     section_body = extract_changelog_section(existing_changelog, target_version)
@@ -141,10 +143,10 @@ def main() -> int:
     release_notes = (
         f"{section_body}\n\n"
         "### Downloads & Install\n"
-        "- **macOS (`KPAttendance-macOS.zip`):** Unzip and move `KP Attendance.app` into `/Applications/` "
+        f"- **macOS (`{mac_zip_name}`):** Unzip and move `KP Attendance.app` into `/Applications/` "
         "(macOS 14+ Apple Silicon). If Gatekeeper warns on first launch, right-click → Open or run "
         "`xattr -dr com.apple.quarantine \"/Applications/KP Attendance.app\"`.\n"
-        "- **iOS (`KPAttendance-unsigned.ipa`):** Sideload with **Feather** (iOS 17+), or subscribe once to the "
+        f"- **iOS (`{ios_ipa_name}`):** Sideload with **Feather** (iOS 17+), or subscribe once to the "
         "[Feather Repo JSON](https://raw.githubusercontent.com/ongkiii/KPAttendance/feather-repo/feather-source.json).\n"
         f"{compare_note}"
     )
@@ -157,6 +159,8 @@ def main() -> int:
             fh.write(f"APP_VERSION={target_version}\n")
             fh.write(f"RELEASE_TAG={tag_name}\n")
             fh.write(f"BUILD_NUMBER={build_number}\n")
+            fh.write(f"MACOS_ZIP_NAME={mac_zip_name}\n")
+            fh.write(f"IOS_IPA_NAME={ios_ipa_name}\n")
             fh.write(f"NEEDS_CHANGELOG_COMMIT={'true' if needs_commit else 'false'}\n")
 
     print(f"Resolved release: {tag_name} (build {build_number}), commit_needed={needs_commit}")

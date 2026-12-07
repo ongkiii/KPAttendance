@@ -2,17 +2,6 @@
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
-APP_NAME="KP Attendance"
-BUNDLE_DIR="$ROOT_DIR/build/$APP_NAME.app"
-ZIP_PATH="$ROOT_DIR/build/KPAttendance-macOS.zip"
-CONTENTS_DIR="$BUNDLE_DIR/Contents"
-MACOS_DIR="$CONTENTS_DIR/MacOS"
-RESOURCES_DIR="$CONTENTS_DIR/Resources"
-PLUGINS_DIR="$CONTENTS_DIR/PlugIns"
-WIDGET_BUNDLE="$PLUGINS_DIR/KPAttendanceMacWidgets.appex"
-WIDGET_CONTENTS="$WIDGET_BUNDLE/Contents"
-WIDGET_MACOS="$WIDGET_CONTENTS/MacOS"
-
 cd "$ROOT_DIR"
 
 APP_VERSION="${APP_VERSION:-$(tr -d '[:space:]' < "$ROOT_DIR/VERSION" 2>/dev/null || echo "1.1.3")}"
@@ -25,6 +14,18 @@ if [[ -z "${BUILD_NUMBER:-}" ]]; then
     BUILD_NUMBER="$COMMIT_COUNT"
   fi
 fi
+
+APP_NAME="KP Attendance"
+BUNDLE_DIR="$ROOT_DIR/build/$APP_NAME.app"
+ZIP_NAME="KPAttendance-v${APP_VERSION}-macOS.zip"
+ZIP_PATH="$ROOT_DIR/build/$ZIP_NAME"
+CONTENTS_DIR="$BUNDLE_DIR/Contents"
+MACOS_DIR="$CONTENTS_DIR/MacOS"
+RESOURCES_DIR="$CONTENTS_DIR/Resources"
+PLUGINS_DIR="$CONTENTS_DIR/PlugIns"
+WIDGET_BUNDLE="$PLUGINS_DIR/KPAttendanceMacWidgets.appex"
+WIDGET_CONTENTS="$WIDGET_BUNDLE/Contents"
+WIDGET_MACOS="$WIDGET_CONTENTS/MacOS"
 
 # If CommandLineTools is active and MacOSX26.5.sdk is available (without Xcode's SwiftUIMacros),
 # use MacOSX26.5.sdk so SwiftUI compiles cleanly with Apple Command Line Tools.
@@ -78,7 +79,7 @@ if [[ ${#CORE_LINK_ARGS[@]} -eq 0 ]]; then
 fi
 
 echo "Assembling $BUNDLE_DIR..."
-rm -rf "$BUNDLE_DIR" "$ZIP_PATH"
+rm -rf "$BUNDLE_DIR" "$ZIP_PATH" "$ROOT_DIR"/build/KPAttendance*macOS.zip
 mkdir -p "$MACOS_DIR" "$RESOURCES_DIR" "$WIDGET_MACOS"
 
 cp "$BIN_PATH" "$MACOS_DIR/KPAttendanceApp"

@@ -2,15 +2,23 @@
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
-BUILD_DIR="$ROOT_DIR/build/ios"
-DERIVED_DIR="$BUILD_DIR/DerivedData"
-IPA_PATH="$ROOT_DIR/build/KPAttendance-unsigned.ipa"
-
 cd "$ROOT_DIR"
 
 APP_VERSION="${APP_VERSION:-$(tr -d '[:space:]' < "$ROOT_DIR/VERSION" 2>/dev/null || echo "1.1.0")}"
 APP_VERSION="${APP_VERSION#v}"
-BUILD_NUMBER="${BUILD_NUMBER:-$(git -C "$ROOT_DIR" rev-list --count HEAD 2>/dev/null || echo "1")}"
+if [[ -z "${BUILD_NUMBER:-}" ]]; then
+  COMMIT_COUNT="$(git -C "$ROOT_DIR" rev-list --count HEAD 2>/dev/null || echo "1")"
+  if [[ -n "$(git -C "$ROOT_DIR" status --porcelain 2>/dev/null || true)" ]]; then
+    BUILD_NUMBER=$((COMMIT_COUNT + 1))
+  else
+    BUILD_NUMBER="$COMMIT_COUNT"
+  fi
+fi
+
+BUILD_DIR="$ROOT_DIR/build/ios"
+DERIVED_DIR="$BUILD_DIR/DerivedData"
+IPA_NAME="KPAttendance-v${APP_VERSION}-unsigned.ipa"
+IPA_PATH="$ROOT_DIR/build/$IPA_NAME"
 
 if ! xcodebuild -version >/dev/null 2>&1; then
   echo "Error: Full Xcode (with iPhoneOS SDK) is required to build an iOS .ipa."
@@ -55,7 +63,7 @@ if [[ ! -d "$APP_PATH" ]]; then
 fi
 
 PAYLOAD_DIR="$BUILD_DIR/Payload"
-rm -rf "$PAYLOAD_DIR" "$IPA_PATH"
+rm -rf "$PAYLOAD_DIR" "$IPA_PATH" "$ROOT_DIR"/build/KPAttendance*unsigned.ipa
 mkdir -p "$PAYLOAD_DIR"
 cp -R "$APP_PATH" "$PAYLOAD_DIR/KPAttendance.app"
 

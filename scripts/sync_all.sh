@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Keeps BOTH local macOS app (/Applications/KP Attendance.app) AND iOS IPA (~/Downloads/KPAttendance-unsigned.ipa)
+# Keeps BOTH local macOS app (/Applications/KP Attendance.app) AND latest release IPA in ~/Downloads
 # synchronized with the latest repo changes via unit tests + local macOS build + GitHub Actions Release.
 
 ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
@@ -37,14 +37,22 @@ if command -v gh >/dev/null 2>&1; then
   LATEST_TAG="$(gh release list --repo ongkiii/KPAttendance --limit 1 --json tagName --jq '.[0].tagName' 2>/dev/null || true)"
   if [[ -n "$LATEST_TAG" ]]; then
     TMP_DL="$(mktemp -d)"
-    if gh release download "$LATEST_TAG" --repo ongkiii/KPAttendance --pattern "KPAttendance-unsigned.ipa" --dir "$TMP_DL" 2>/dev/null; then
-      mv -f "$TMP_DL/KPAttendance-unsigned.ipa" "$HOME/Downloads/KPAttendance-unsigned.ipa"
-      echo "4/4 Downloaded $LATEST_TAG IPA to $HOME/Downloads/KPAttendance-unsigned.ipa"
+    if gh release download "$LATEST_TAG" --repo ongkiii/KPAttendance --pattern "*.ipa" --dir "$TMP_DL" 2>/dev/null; then
+      IPA_FILE="$(find "$TMP_DL" -maxdepth 1 -name '*.ipa' | head -n 1 || true)"
+      if [[ -n "$IPA_FILE" ]]; then
+        IPA_NAME="$(basename "$IPA_FILE")"
+        mv -f "$IPA_FILE" "$HOME/Downloads/$IPA_NAME"
+        echo "4/4 Downloaded $LATEST_TAG IPA to $HOME/Downloads/$IPA_NAME"
+      fi
     else
       LATEST_RUN_ID="$(gh run list --repo ongkiii/KPAttendance --workflow release.yml --status success --limit 1 --json databaseId --jq '.[0].databaseId' 2>/dev/null || true)"
       if [[ -n "$LATEST_RUN_ID" ]] && gh run download "$LATEST_RUN_ID" --repo ongkiii/KPAttendance --name KPAttendance-release-artifacts --dir "$TMP_DL"; then
-        mv -f "$TMP_DL/KPAttendance-unsigned.ipa" "$HOME/Downloads/KPAttendance-unsigned.ipa"
-        echo "4/4 Downloaded workflow IPA ($LATEST_TAG) to $HOME/Downloads/KPAttendance-unsigned.ipa"
+        IPA_FILE="$(find "$TMP_DL" -maxdepth 2 -name '*.ipa' | head -n 1 || true)"
+        if [[ -n "$IPA_FILE" ]]; then
+          IPA_NAME="$(basename "$IPA_FILE")"
+          mv -f "$IPA_FILE" "$HOME/Downloads/$IPA_NAME"
+          echo "4/4 Downloaded workflow IPA ($LATEST_TAG) to $HOME/Downloads/$IPA_NAME"
+        fi
       else
         echo "Could not download latest IPA automatically; see GitHub Releases."
       fi

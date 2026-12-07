@@ -46,20 +46,20 @@ jobs:
         run: |
           chmod +x scripts/build_app.sh scripts/build_ipa.sh scripts/sync_all.sh
           ./scripts/build_app.sh
-          test -f build/KPAttendance-macOS.zip
+          test -f "build/${MACOS_ZIP_NAME}"
 
       - name: Install XcodeGen and build unsigned iOS IPA
         run: |
           brew install xcodegen
           xcodegen generate --spec project.yml
           ./scripts/build_ipa.sh
-          test -f build/KPAttendance-unsigned.ipa
+          test -f "build/${IOS_IPA_NAME}"
 
       - name: Compute checksums and Feather repo feed
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          (cd build && shasum -a 256 KPAttendance-macOS.zip KPAttendance-unsigned.ipa > SHA256SUMS.txt)
+          (cd build && shasum -a 256 "${MACOS_ZIP_NAME}" "${IOS_IPA_NAME}" > SHA256SUMS.txt)
           python3 scripts/ci/build_feather_source.py
 
       - name: Commit CHANGELOG and VERSION if auto-bumped
@@ -89,15 +89,15 @@ jobs:
               --title "KP Attendance $RELEASE_TAG" \
               --notes-file build/RELEASE_NOTES.md
             gh release upload "$RELEASE_TAG" \
-              "build/KPAttendance-macOS.zip#KPAttendance-macOS.zip (macOS 14+)" \
-              "build/KPAttendance-unsigned.ipa#KPAttendance-unsigned.ipa (iOS 17+ Unsigned / Feather)" \
+              "build/${MACOS_ZIP_NAME}#${MACOS_ZIP_NAME} (macOS 14+)" \
+              "build/${IOS_IPA_NAME}#${IOS_IPA_NAME} (iOS 17+ Unsigned / Feather)" \
               "build/feather-source.json#feather-source.json" \
               "build/SHA256SUMS.txt#SHA256SUMS.txt" \
               --clobber
           else
             gh release create "$RELEASE_TAG" \
-              "build/KPAttendance-macOS.zip#KPAttendance-macOS.zip (macOS 14+)" \
-              "build/KPAttendance-unsigned.ipa#KPAttendance-unsigned.ipa (iOS 17+ Unsigned / Feather)" \
+              "build/${MACOS_ZIP_NAME}#${MACOS_ZIP_NAME} (macOS 14+)" \
+              "build/${IOS_IPA_NAME}#${IOS_IPA_NAME} (iOS 17+ Unsigned / Feather)" \
               "build/feather-source.json#feather-source.json" \
               "build/SHA256SUMS.txt#SHA256SUMS.txt" \
               --title "KP Attendance $RELEASE_TAG" \
@@ -125,7 +125,7 @@ jobs:
         with:
           name: KPAttendance-release-artifacts
           path: |
-            build/KPAttendance-macOS.zip
-            build/KPAttendance-unsigned.ipa
+            build/KPAttendance-*-macOS.zip
+            build/KPAttendance-*-unsigned.ipa
             build/feather-source.json
             build/SHA256SUMS.txt
