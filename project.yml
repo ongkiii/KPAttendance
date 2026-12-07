@@ -24,7 +24,7 @@ targets:
         INFOPLIST_FILE: iOS/App/Info.plist
         CODE_SIGN_ENTITLEMENTS: iOS/App/KPAttendanceiOS.entitlements
         MARKETING_VERSION: "1.1.4"
-        CURRENT_PROJECT_VERSION: "9"
+        CURRENT_PROJECT_VERSION: "11"
         SWIFT_VERSION: "5.0"
         TARGETED_DEVICE_FAMILY: "1"
         GENERATE_INFOPLIST_FILE: NO
@@ -51,7 +51,7 @@ targets:
         INFOPLIST_FILE: iOS/Widgets/Info.plist
         CODE_SIGN_ENTITLEMENTS: iOS/Widgets/KPAttendanceWidgets.entitlements
         MARKETING_VERSION: "1.1.4"
-        CURRENT_PROJECT_VERSION: "9"
+        CURRENT_PROJECT_VERSION: "11"
         SWIFT_VERSION: "5.0"
         TARGETED_DEVICE_FAMILY: "1"
         GENERATE_INFOPLIST_FILE: NO
