@@ -1,83 +1,44 @@
 import AppKit
 import Foundation
+import ImageIO
+import UniformTypeIdentifiers
 
-guard CommandLine.arguments.count > 1 else {
-    fatalError("Usage: generate_icon.swift <iconset_dir>")
+enum IconVariant {
+    case macOS
+    case iosLight
+    case iosDark
 }
 
-let outputDir = URL(fileURLWithPath: CommandLine.arguments[1], isDirectory: true)
-
-let specs: [(String, Int)] = [
-    ("icon_16x16.png", 16),
-    ("icon_16x16@2x.png", 32),
-    ("icon_32x32.png", 32),
-    ("icon_32x32@2x.png", 64),
-    ("icon_128x128.png", 128),
-    ("icon_128x128@2x.png", 256),
-    ("icon_256x256.png", 256),
-    ("icon_256x256@2x.png", 512),
-    ("icon_512x512.png", 512),
-    ("icon_512x512@2x.png", 1024)
-]
-
-func renderIcon(size px: Int) -> Data {
-    let s = CGFloat(px)
-    guard let rep = NSBitmapImageRep(
-        bitmapDataPlanes: nil,
-        pixelsWide: px,
-        pixelsHigh: px,
-        bitsPerSample: 8,
-        samplesPerPixel: 4,
-        hasAlpha: true,
-        isPlanar: false,
-        colorSpaceName: .deviceRGB,
-        bytesPerRow: 0,
-        bitsPerPixel: 0
-    ) else {
-        fatalError("Unable to create bitmap")
-    }
-
-    NSGraphicsContext.saveGraphicsState()
-    let ctx = NSGraphicsContext(bitmapImageRep: rep)!
-    NSGraphicsContext.current = ctx
-    let cg = ctx.cgContext
-
-    // Squircle background
-    let inset = s * 0.08
-    let rect = CGRect(x: inset, y: inset, width: s - inset * 2, height: s - inset * 2)
-    let corner = s * 0.22
-    let bgPath = CGPath(roundedRect: rect, cornerWidth: corner, cornerHeight: corner, transform: nil)
-    cg.saveGState()
-    cg.addPath(bgPath)
-    cg.clip()
-
-    let colorSpace = CGColorSpaceCreateDeviceRGB()
-    let colors = [
-        CGColor(red: 0.09, green: 0.45, blue: 0.92, alpha: 1.0),
-        CGColor(red: 0.16, green: 0.72, blue: 0.68, alpha: 1.0)
-    ] as CFArray
-    let gradient = CGGradient(colorsSpace: colorSpace, colors: colors, locations: [0, 1])!
-    cg.drawLinearGradient(
-        gradient,
-        start: CGPoint(x: rect.minX, y: rect.maxY),
-        end: CGPoint(x: rect.maxX, y: rect.minY),
-        options: []
-    )
-    cg.restoreGState()
-
-    // Outer progress ring track
+func drawClockArtwork(in cg: CGContext, size s: CGFloat, radiusScale: CGFloat, variant: IconVariant) {
     let center = CGPoint(x: s / 2, y: s / 2)
-    let radius = s * 0.26
-    let strokeWidth = max(1.5, s * 0.075)
+    let radius = s * radiusScale
+    let strokeWidth = max(1.5, s * (variant == .macOS ? 0.075 : 0.088))
 
     cg.setLineCap(.round)
     cg.setLineWidth(strokeWidth)
-    cg.setStrokeColor(CGColor(red: 1, green: 1, blue: 1, alpha: 0.28))
+
+    let trackColor: CGColor
+    let arcColor: CGColor
+    let handColor: CGColor
+
+    switch variant {
+    case .macOS, .iosLight:
+        trackColor = CGColor(red: 1, green: 1, blue: 1, alpha: 0.28)
+        arcColor = CGColor(red: 1, green: 1, blue: 1, alpha: 0.96)
+        handColor = CGColor(red: 1, green: 1, blue: 1, alpha: 0.96)
+    case .iosDark:
+        trackColor = CGColor(red: 0.20, green: 0.68, blue: 0.92, alpha: 0.26)
+        arcColor = CGColor(red: 0.20, green: 0.80, blue: 0.86, alpha: 0.98)
+        handColor = CGColor(red: 0.94, green: 0.98, blue: 1.0, alpha: 0.96)
+    }
+
+    // Outer progress ring track
+    cg.setStrokeColor(trackColor)
     cg.addArc(center: center, radius: radius, startAngle: 0, endAngle: .pi * 2, clockwise: false)
     cg.strokePath()
 
     // Progress arc (~75% complete)
-    cg.setStrokeColor(CGColor(red: 1, green: 1, blue: 1, alpha: 0.96))
+    cg.setStrokeColor(arcColor)
     cg.addArc(
         center: center,
         radius: radius,
@@ -88,18 +49,156 @@ func renderIcon(size px: Int) -> Data {
     cg.strokePath()
 
     // Clock hands
-    cg.setLineWidth(max(1.2, s * 0.055))
+    cg.setStrokeColor(handColor)
+    cg.setLineWidth(max(1.2, s * (variant == .macOS ? 0.055 : 0.064)))
     cg.move(to: center)
     cg.addLine(to: CGPoint(x: center.x, y: center.y + radius * 0.56))
     cg.move(to: center)
     cg.addLine(to: CGPoint(x: center.x + radius * 0.48, y: center.y - radius * 0.22))
     cg.strokePath()
-
-    NSGraphicsContext.restoreGraphicsState()
-    return rep.representation(using: .png, properties: [:])!
 }
 
-for (filename, px) in specs {
-    let data = renderIcon(size: px)
-    try data.write(to: outputDir.appendingPathComponent(filename))
+func renderPNGData(size px: Int, variant: IconVariant) -> Data {
+    let s = CGFloat(px)
+    let colorSpace = CGColorSpaceCreateDeviceRGB()
+    let bitmapInfo: UInt32 = (variant == .macOS)
+        ? CGImageAlphaInfo.premultipliedLast.rawValue
+        : CGImageAlphaInfo.noneSkipLast.rawValue
+
+    guard let cg = CGContext(
+        data: nil,
+        width: px,
+        height: px,
+        bitsPerComponent: 8,
+        bytesPerRow: px * 4,
+        space: colorSpace,
+        bitmapInfo: bitmapInfo
+    ) else {
+        fatalError("Unable to allocate CGContext")
+    }
+
+    let rect: CGRect
+    if variant == .macOS {
+        let inset = s * 0.08
+        rect = CGRect(x: inset, y: inset, width: s - inset * 2, height: s - inset * 2)
+        let corner = s * 0.22
+        let bgPath = CGPath(roundedRect: rect, cornerWidth: corner, cornerHeight: corner, transform: nil)
+        cg.saveGState()
+        cg.addPath(bgPath)
+        cg.clip()
+    } else {
+        // iOS requires a full-bleed opaque square; SpringBoard applies the squircle mask.
+        rect = CGRect(x: 0, y: 0, width: s, height: s)
+        cg.saveGState()
+    }
+
+    let gradientColors: [CGColor]
+    switch variant {
+    case .macOS, .iosLight:
+        gradientColors = [
+            CGColor(red: 0.09, green: 0.45, blue: 0.92, alpha: 1.0),
+            CGColor(red: 0.16, green: 0.72, blue: 0.68, alpha: 1.0)
+        ]
+    case .iosDark:
+        gradientColors = [
+            CGColor(red: 0.05, green: 0.08, blue: 0.14, alpha: 1.0),
+            CGColor(red: 0.08, green: 0.14, blue: 0.22, alpha: 1.0)
+        ]
+    }
+
+    let gradient = CGGradient(colorsSpace: colorSpace, colors: gradientColors as CFArray, locations: [0, 1])!
+    cg.drawLinearGradient(
+        gradient,
+        start: CGPoint(x: rect.minX, y: rect.maxY),
+        end: CGPoint(x: rect.maxX, y: rect.minY),
+        options: []
+    )
+    cg.restoreGState()
+
+    drawClockArtwork(
+        in: cg,
+        size: s,
+        radiusScale: variant == .macOS ? 0.26 : 0.30,
+        variant: variant
+    )
+
+    guard let image = cg.makeImage() else {
+        fatalError("Unable to snapshot CGImage")
+    }
+    let mutableData = CFDataCreateMutable(nil, 0)!
+    guard let dest = CGImageDestinationCreateWithData(mutableData, UTType.png.identifier as CFString, 1, nil) else {
+        fatalError("Unable to create PNG destination")
+    }
+    CGImageDestinationAddImage(dest, image, nil)
+    guard CGImageDestinationFinalize(dest) else {
+        fatalError("Unable to encode PNG data")
+    }
+    return mutableData as Data
+}
+
+let args = Array(CommandLine.arguments.dropFirst())
+guard !args.isEmpty else {
+    fatalError("Usage: generate_icon.swift <iconset_dir> | --ios-appiconset <appiconset_dir>")
+}
+
+if args.first == "--ios-appiconset" {
+    guard args.count >= 2 else {
+        fatalError("Usage: generate_icon.swift --ios-appiconset <appiconset_dir>")
+    }
+    let outputDir = URL(fileURLWithPath: args[1], isDirectory: true)
+    try FileManager.default.createDirectory(at: outputDir, withIntermediateDirectories: true)
+
+    try renderPNGData(size: 1024, variant: .iosLight)
+        .write(to: outputDir.appendingPathComponent("AppIcon.png"))
+    try renderPNGData(size: 1024, variant: .iosDark)
+        .write(to: outputDir.appendingPathComponent("AppIcon-Dark.png"))
+
+    let contentsJSON = """
+    {
+      "images" : [
+        {
+          "filename" : "AppIcon.png",
+          "idiom" : "universal",
+          "platform" : "ios",
+          "size" : "1024x1024"
+        },
+        {
+          "appearances" : [
+            {
+              "appearance" : "luminosity",
+              "value" : "dark"
+            }
+          ],
+          "filename" : "AppIcon-Dark.png",
+          "idiom" : "universal",
+          "platform" : "ios",
+          "size" : "1024x1024"
+        }
+      ],
+      "info" : {
+        "author" : "xcode",
+        "version" : 1
+      }
+    }
+    """
+    try Data(contentsJSON.utf8).write(to: outputDir.appendingPathComponent("Contents.json"))
+} else {
+    let outputDir = URL(fileURLWithPath: args[0], isDirectory: true)
+    let specs: [(String, Int)] = [
+        ("icon_16x16.png", 16),
+        ("icon_16x16@2x.png", 32),
+        ("icon_32x32.png", 32),
+        ("icon_32x32@2x.png", 64),
+        ("icon_128x128.png", 128),
+        ("icon_128x128@2x.png", 256),
+        ("icon_256x256.png", 256),
+        ("icon_256x256@2x.png", 512),
+        ("icon_512x512.png", 512),
+        ("icon_512x512@2x.png", 1024)
+    ]
+
+    for (filename, px) in specs {
+        try renderPNGData(size: px, variant: .macOS)
+            .write(to: outputDir.appendingPathComponent(filename))
+    }
 }

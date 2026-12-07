@@ -3,6 +3,11 @@
 All notable changes to **KP Attendance** (macOS & iOS) are documented here.
 Every push to `main` automatically updates GitHub Releases and builds synchronized artifacts for both platforms (`KPAttendance-macOS.zip` and `KPAttendance-unsigned.ipa`).
 
+## [v1.1.6] - 2026-12-07
+
+### Fixed
+- **iOS Home Screen App Icon (`Assets.xcassets`):** Added an iOS `AppIcon.appiconset` (`1024×1024` Light and Dark variants generated via `scripts/generate_icon.swift`) and configured `ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon` in `project.yml`, replacing the blank wireframe grid icon on iOS Home Screen / App Library with the KP Attendance icon.
+
 ## [v1.1.5] - 2026-12-07
 
 ### Fixed
