@@ -32,12 +32,33 @@ ARCH="$(uname -m)"
 
 echo "Building macOS release binary (v$APP_VERSION build $BUILD_NUMBER)..."
 swift build -c release
+swift build -c release --product KPAttendanceCore
 
 BIN_DIR="$(swift build -c release --show-bin-path)"
 BIN_PATH="$BIN_DIR/KPAttendanceApp"
 if [[ ! -f "$BIN_PATH" ]]; then
   echo "Error: executable not found at $BIN_PATH"
   exit 1
+fi
+
+CORE_SWIFTMODULE="$(find "$BIN_DIR" "$ROOT_DIR/.build" -maxdepth 5 -name 'KPAttendanceCore.swiftmodule' 2>/dev/null | head -n 1 || true)"
+if [[ -z "$CORE_SWIFTMODULE" ]]; then
+  echo "Error: KPAttendanceCore.swiftmodule not found under $BIN_DIR or $ROOT_DIR/.build"
+  exit 1
+fi
+CORE_INC_DIR="$(dirname "$CORE_SWIFTMODULE")"
+
+CORE_ARCHIVE="$(find "$BIN_DIR" "$ROOT_DIR/.build" -maxdepth 5 -name 'libKPAttendanceCore.a' 2>/dev/null | head -n 1 || true)"
+if [[ -n "$CORE_ARCHIVE" ]]; then
+  CORE_LINK_ARGS=(-L "$(dirname "$CORE_ARCHIVE")" -lKPAttendanceCore)
+else
+  CORE_OBJ="$(find "$BIN_DIR" "$ROOT_DIR/.build" -maxdepth 5 -name 'KPAttendanceCore.o' 2>/dev/null | head -n 1 || true)"
+  if [[ -n "$CORE_OBJ" ]]; then
+    CORE_LINK_ARGS=("$CORE_OBJ")
+  else
+    echo "Error: KPAttendanceCore library/object not found under $BIN_DIR"
+    exit 1
+  fi
 fi
 
 echo "Assembling $BUNDLE_DIR..."
@@ -53,9 +74,8 @@ swiftc -O \
   -target "${ARCH}-apple-macos14.0" \
   -parse-as-library \
   -application-extension \
-  -I "$BIN_DIR" \
-  -L "$BIN_DIR" \
-  -lKPAttendanceCore \
+  -I "$CORE_INC_DIR" \
+  "${CORE_LINK_ARGS[@]}" \
   -framework WidgetKit \
   -framework SwiftUI \
   -framework Foundation \
