@@ -17,14 +17,12 @@ targets:
     sources:
       - path: iOS/App
       - path: iOS/Shared
-    info:
-      path: iOS/App/Info.plist
-    entitlements:
-      path: iOS/App/KPAttendanceiOS.entitlements
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.angkit.KPAttendance
         PRODUCT_NAME: KPAttendance
+        INFOPLIST_FILE: iOS/App/Info.plist
+        CODE_SIGN_ENTITLEMENTS: iOS/App/KPAttendanceiOS.entitlements
         MARKETING_VERSION: "1.1.0"
         CURRENT_PROJECT_VERSION: "1"
         SWIFT_VERSION: "5.0"
@@ -46,14 +44,12 @@ targets:
     sources:
       - path: iOS/Widgets
       - path: iOS/Shared
-    info:
-      path: iOS/Widgets/Info.plist
-    entitlements:
-      path: iOS/Widgets/KPAttendanceWidgets.entitlements
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.angkit.KPAttendance.widgets
         PRODUCT_NAME: KPAttendanceWidgets
+        INFOPLIST_FILE: iOS/Widgets/Info.plist
+        CODE_SIGN_ENTITLEMENTS: iOS/Widgets/KPAttendanceWidgets.entitlements
         MARKETING_VERSION: "1.1.0"
         CURRENT_PROJECT_VERSION: "1"
         SWIFT_VERSION: "5.0"

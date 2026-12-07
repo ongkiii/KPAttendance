@@ -26,9 +26,20 @@ echo "3/4 Checking GitHub Release status for latest iOS IPA..."
 if command -v gh >/dev/null 2>&1; then
   LATEST_TAG="$(gh release list --repo ongkiii/KPAttendance --limit 1 --json tagName --jq '.[0].tagName' 2>/dev/null || true)"
   if [[ -n "$LATEST_TAG" ]]; then
-    rm -f "$HOME/Downloads/KPAttendance-unsigned.ipa"
-    gh release download "$LATEST_TAG" --repo ongkiii/KPAttendance --pattern "KPAttendance-unsigned.ipa" --dir "$HOME/Downloads"
-    echo "4/4 Downloaded $LATEST_TAG IPA to $HOME/Downloads/KPAttendance-unsigned.ipa"
+    TMP_DL="$(mktemp -d)"
+    if gh release download "$LATEST_TAG" --repo ongkiii/KPAttendance --pattern "KPAttendance-unsigned.ipa" --dir "$TMP_DL" 2>/dev/null; then
+      mv -f "$TMP_DL/KPAttendance-unsigned.ipa" "$HOME/Downloads/KPAttendance-unsigned.ipa"
+      echo "4/4 Downloaded $LATEST_TAG IPA to $HOME/Downloads/KPAttendance-unsigned.ipa"
+    else
+      LATEST_RUN_ID="$(gh run list --repo ongkiii/KPAttendance --workflow release.yml --status success --limit 1 --json databaseId --jq '.[0].databaseId' 2>/dev/null || true)"
+      if [[ -n "$LATEST_RUN_ID" ]] && gh run download "$LATEST_RUN_ID" --repo ongkiii/KPAttendance --name KPAttendance-release-artifacts --dir "$TMP_DL"; then
+        mv -f "$TMP_DL/KPAttendance-unsigned.ipa" "$HOME/Downloads/KPAttendance-unsigned.ipa"
+        echo "4/4 Downloaded workflow IPA ($LATEST_TAG) to $HOME/Downloads/KPAttendance-unsigned.ipa"
+      else
+        echo "Could not download latest IPA automatically; see GitHub Releases."
+      fi
+    fi
+    rm -rf "$TMP_DL"
   else
     echo "No GitHub Release found yet. Push changes to main to trigger the automated release workflow."
   fi
