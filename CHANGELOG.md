@@ -3,6 +3,11 @@
 All notable changes to **KP Attendance** (macOS & iOS) are documented here.
 Every push to `main` automatically updates GitHub Releases and builds synchronized artifacts for both platforms (`KPAttendance-macOS.zip` and `KPAttendance-unsigned.ipa`).
 
+## [v1.1.1] - 2026-12-07
+
+### Changes
+- Preserve iOS Info.plist & entitlements across XcodeGen and add workflow fallback download (4dfddef)
+
 ## [v1.1.0] - 2026-12-07
 
 ### Added
