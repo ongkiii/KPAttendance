@@ -3,6 +3,7 @@ import KPAttendanceCore
 
 struct SettingsView: View {
     @Bindable var store: AttendanceStore
+    var widgetController: DesktopWidgetController? = nil
     var embeddedInDashboard: Bool = false
 
     @State private var weekdayMinutes: Int = 420
@@ -97,6 +98,10 @@ struct SettingsView: View {
                     .foregroundStyle(.secondary)
             }
 
+            if let widgetController {
+                DesktopWidgetSettingsSection(widgetController: widgetController)
+            }
+
             Section("KnowledgePro Account") {
                 if store.hasSavedCredentials {
                     LabeledContent("Signed in as", value: store.savedUsername)
@@ -189,6 +194,42 @@ private struct AboutUpdatesSection: View {
 
                 Link("Releases", destination: AppMetadata.releasesURL)
                 Link("GitHub Repo", destination: AppMetadata.repoURL)
+            }
+        }
+    }
+}
+
+private struct DesktopWidgetSettingsSection: View {
+    @Bindable var widgetController: DesktopWidgetController
+
+    var body: some View {
+        Section("macOS Desktop Widget") {
+            Toggle("Show Desktop Widget", isOn: $widgetController.isEnabled)
+
+            if widgetController.isEnabled {
+                Picker("Widget Size", selection: $widgetController.sizeMode) {
+                    ForEach(DesktopWidgetSize.allCases) { mode in
+                        Text(mode.rawValue).tag(mode)
+                    }
+                }
+                .pickerStyle(.segmented)
+
+                Picker("Window Layer", selection: $widgetController.layerMode) {
+                    ForEach(DesktopWidgetLayer.allCases) { layer in
+                        Text(layer.title).tag(layer)
+                    }
+                }
+
+                HStack {
+                    Text("Drag anywhere on your screen to reposition.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    Spacer()
+                    Button("Reset Position") {
+                        widgetController.resetPosition()
+                    }
+                    .controlSize(.small)
+                }
             }
         }
     }

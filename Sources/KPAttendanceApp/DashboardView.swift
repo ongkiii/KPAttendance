@@ -25,7 +25,8 @@ enum DashboardTab: String, CaseIterable, Identifiable {
 
 struct DashboardView: View {
     @Bindable var store: AttendanceStore
-    @State private var payStore = PayPeriodStore()
+    @Bindable var payStore: PayPeriodStore
+    @Bindable var widgetController: DesktopWidgetController
     @State private var selectedTab: DashboardTab = .overview
     @State private var showRulesSheet = false
 
@@ -127,7 +128,11 @@ struct DashboardView: View {
                 .navigationTitle("Pay Period (85% Target)")
         case .settings:
             ScrollView {
-                SettingsView(store: store, embeddedInDashboard: true)
+                SettingsView(
+                    store: store,
+                    widgetController: widgetController,
+                    embeddedInDashboard: true
+                )
                     .padding(12)
             }
             .navigationTitle("Settings")

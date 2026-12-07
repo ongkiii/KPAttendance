@@ -3,6 +3,12 @@
 All notable changes to **KP Attendance** (macOS & iOS) are documented here.
 Every push to `main` automatically updates GitHub Releases and builds synchronized artifacts for both platforms (`KPAttendance-macOS.zip` and `KPAttendance-unsigned.ipa`).
 
+## [v1.1.2] - 2026-12-07
+
+### Added
+- **macOS Desktop Widget:** Added a native translucent glass desktop widget (`Compact` and `Standard` sizes) showing a live ticking shift timer, progress bar, target punch-out time, Winter `+1h` badge, and `85%` Pay Period cycle + leave budget. Supports dragging anywhere on screen, pinning to the Desktop behind windows or floating on top, and toggling from the Menu Bar or Settings.
+- **Close-to-Menu-Bar & Complete Quit on macOS:** Closing app windows (`✕` / `⌘W`) now automatically hides the Dock icon while keeping the Menu Bar live timer (and Desktop Widget) active. Reopening Dashboard restores the Dock icon; clicking **Quit App** in the Menu Bar popover exits completely from both the Dock and Menu Bar.
+
 ## [v1.1.1] - 2026-12-07
 
 ### Changes

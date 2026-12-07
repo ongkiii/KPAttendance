@@ -4,6 +4,9 @@ import KPAttendanceCore
 
 struct MenuBarPopoverView: View {
     @Bindable var store: AttendanceStore
+    @Bindable var payStore: PayPeriodStore
+    @Bindable var widgetController: DesktopWidgetController
+    var onQuitApp: (() -> Void)? = nil
     @Environment(\.openWindow) private var openWindow
     @Environment(\.openSettings) private var openSettings
     @Environment(\.dismiss) private var dismiss
@@ -70,7 +73,10 @@ struct MenuBarPopoverView: View {
 
             if store.hasSavedCredentials {
                 Button {
-                    Task { await store.refreshAll() }
+                    Task {
+                        await store.refreshAll()
+                        payStore.absorbCachedSnapshots()
+                    }
                 } label: {
                     if store.isLoading {
                         ProgressView()
@@ -298,6 +304,17 @@ struct MenuBarPopoverView: View {
             Spacer()
 
             Button {
+                widgetController.isEnabled.toggle()
+            } label: {
+                Image(systemName: widgetController.isEnabled ? "square.grid.2x2.fill" : "square.grid.2x2")
+                    .foregroundStyle(widgetController.isEnabled ? AppTheme.activeColor : .secondary)
+            }
+            .buttonStyle(.borderless)
+            .help(widgetController.isEnabled ? "Hide Desktop Widget" : "Show Desktop Widget")
+
+            Button {
+                dismiss()
+                NSApp.setActivationPolicy(.regular)
                 NSApp.activate(ignoringOtherApps: true)
                 openSettings()
             } label: {
@@ -306,21 +323,34 @@ struct MenuBarPopoverView: View {
             .buttonStyle(.borderless)
             .help("Settings")
 
-            Button("Quit") {
+            Button("Quit App") {
                 dismiss()
                 Task { @MainActor in
                     try? await Task.sleep(for: .milliseconds(60))
-                    NSApp.terminate(nil)
+                    if let onQuitApp {
+                        onQuitApp()
+                    } else {
+                        NSApp.terminate(nil)
+                    }
                 }
             }
             .buttonStyle(.borderless)
             .foregroundStyle(.secondary)
+            .help("Quit KP Attendance completely (removes from Dock & Menu Bar)")
         }
     }
 
     private func openDashboard() {
+        dismiss()
         NSApp.setActivationPolicy(.regular)
         NSApp.activate(ignoringOtherApps: true)
-        openWindow(id: "dashboard")
+        if let existing = NSApp.windows.first(where: { !($0 is NSPanel) && $0.styleMask.contains(.titled) && $0.title == "KP Attendance" }) {
+            if existing.isMiniaturized {
+                existing.deminiaturize(nil)
+            }
+            existing.makeKeyAndOrderFront(nil)
+        } else {
+            openWindow(id: "dashboard")
+        }
     }
 }
