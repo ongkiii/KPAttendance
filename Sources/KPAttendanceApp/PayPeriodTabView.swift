@@ -44,6 +44,7 @@ struct PayPeriodTabView: View {
                                     using: store.client,
                                     releaseSessionAfterSync: store.releaseSessionAfterSync
                                 )
+                                store.publishWidgetSnapshot(payPeriodEvaluation: payStore.evaluation)
                             }
                         }
                     )
@@ -70,6 +71,7 @@ struct PayPeriodTabView: View {
                     using: store.client,
                     releaseSessionAfterSync: store.releaseSessionAfterSync
                 )
+                store.publishWidgetSnapshot(payPeriodEvaluation: payStore.evaluation)
             }
         }
         .onChange(of: store.snapshot?.fetchedAt) { _, _ in
@@ -127,6 +129,7 @@ struct PayPeriodTabView: View {
                         using: store.client,
                         releaseSessionAfterSync: store.releaseSessionAfterSync
                     )
+                    store.publishWidgetSnapshot(payPeriodEvaluation: payStore.evaluation)
                 }
             } label: {
                 HStack(spacing: 6) {

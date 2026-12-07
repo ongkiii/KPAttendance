@@ -599,6 +599,34 @@ public final class AttendanceStore {
                     now: now
                 )
             }
+        } else if hasSavedCredentials || currentMonthSnapshot != nil || snapshot != nil {
+            let fmt = DateFormatter()
+            fmt.locale = Locale(identifier: "en_US_POSIX")
+            fmt.timeZone = .ist
+            fmt.dateFormat = "dd-MM-yyyy"
+            let isSun = policy.isSunday(now)
+            let shared = SharedPunchSnapshot(
+                employeeName: profile?.employeeName ?? "",
+                employeeId: profile?.employeeId ?? "",
+                dateString: fmt.string(from: now),
+                statusLabel: isSun ? "Sunday" : "No Punch Yet",
+                isActivePunch: false,
+                isOffDay: isSun,
+                isSaturday: policy.isSaturday(now),
+                winterTimingsEnabled: policy.winterTimingsEnabled,
+                inDate: nil,
+                effectiveStartDate: nil,
+                outDate: nil,
+                targetOutDate: nil,
+                targetSeconds: policy.targetSeconds(for: now, mode: .standard),
+                completedDurationSeconds: nil,
+                payPeriodCurrentPct: payPeriodEvaluation?.currentPercentage,
+                payPeriodProjectedPct: payPeriodEvaluation?.projectedPercentage,
+                payPeriodLeaveBudgetDays: payPeriodEvaluation?.remainingLeaveBudgetWeight,
+                payPeriodTitle: payPeriodEvaluation?.period.displayTitle,
+                syncedAt: Date()
+            )
+            SharedWidgetStorage.save(shared)
         }
     }
 

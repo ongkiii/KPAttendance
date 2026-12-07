@@ -3,6 +3,12 @@
 All notable changes to **KP Attendance** (macOS & iOS) are documented here.
 Every push to `main` automatically updates GitHub Releases and builds synchronized artifacts for both platforms (`KPAttendance-macOS.zip` and `KPAttendance-unsigned.ipa`).
 
+## [v1.1.3] - 2026-12-07
+
+### Added
+- **macOS Notification Center & Desktop Widget (`WidgetKit` Extension):** Embedded `KPAttendanceMacWidgets.appex` (`Small` & `Medium` sizes) directly inside `KP Attendance.app/Contents/PlugIns/` so KP Attendance appears in macOS Notification Center (`Edit Widgets`), alongside the built-in translucent Desktop Widget.
+- **File-Backed App Group Snapshot Sync:** Upgraded `SharedWidgetStorage` to persist `widget-snapshot.json` in `~/Library/Group Containers/group.com.angkit.KPAttendance` alongside `UserDefaults` and trigger `WidgetCenter.shared.reloadAllTimelines()`, enabling reliable data sharing for ad-hoc signed macOS Notification Center widgets.
+
 ## [v1.1.2] - 2026-12-07
 
 ### Added

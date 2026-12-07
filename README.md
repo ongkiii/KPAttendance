@@ -36,8 +36,9 @@
 
 ### macOS App (`KP Attendance.app`)
 - Native **Menu Bar live timer**, elapsed progress, and one-click dashboard.
+- **Notification Center & Desktop Gallery Widgets (`KPAttendanceMacWidgets.appex`):** Native `WidgetKit` extension (`Small` & `Medium`) for macOS Notification Center (`Edit Widgets`) and Desktop pinning.
 - **Close-to-Menu-Bar Dock Auto-Hide:** Closing app windows removes the Dock icon while keeping the Menu Bar timer active; **Quit App** from the Menu Bar exits completely from both Dock and Menu Bar.
-- **macOS Desktop Widget:** Frosted translucent desktop widget (`Compact` and `Standard` sizes) with live ticking timer, target punch-out, and `85%` pay-period summary — draggable across screens and configurable to pin to Desktop or float on top.
+- **Built-in Floating Desktop Widget:** Frosted translucent desktop widget (`Compact` and `Standard` sizes) with 1-second live timer, target punch-out, and `85%` pay-period summary — draggable across screens and configurable to pin to Desktop or float on top.
 - Monthly overview, analytics breakdown charts, full attendance logs, and customizable work-hour policies.
 - Automatic single-session release after sync so browser portals never get locked out.
 

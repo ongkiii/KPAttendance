@@ -1,4 +1,7 @@
 import Foundation
+#if canImport(WidgetKit)
+import WidgetKit
+#endif
 
 /// Lightweight snapshot shared between the main app, Home/Lock Screen widgets, and Live Activities.
 public struct SharedPunchSnapshot: Codable, Equatable, Sendable {
@@ -84,22 +87,60 @@ public enum SharedWidgetStorage {
         UserDefaults(suiteName: appGroupIdentifier) ?? .standard
     }
 
+    private static var sharedContainerDirectoryURL: URL? {
+        if let container = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: appGroupIdentifier) {
+            return container
+        }
+        #if os(macOS)
+        return FileManager.default.homeDirectoryForCurrentUser
+            .appendingPathComponent("Library/Group Containers", isDirectory: true)
+            .appendingPathComponent(appGroupIdentifier, isDirectory: true)
+        #else
+        return nil
+        #endif
+    }
+
+    private static var sharedSnapshotFileURL: URL? {
+        sharedContainerDirectoryURL?.appendingPathComponent("widget-snapshot.json")
+    }
+
     public static func save(_ snapshot: SharedPunchSnapshot) {
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .iso8601
         if let data = try? encoder.encode(snapshot) {
             defaults.set(data, forKey: snapshotKey)
+            if let fileURL = sharedSnapshotFileURL {
+                let dirURL = fileURL.deletingLastPathComponent()
+                try? FileManager.default.createDirectory(at: dirURL, withIntermediateDirectories: true)
+                try? data.write(to: fileURL, options: .atomic)
+            }
+            #if canImport(WidgetKit)
+            WidgetCenter.shared.reloadAllTimelines()
+            #endif
         }
     }
 
     public static func load() -> SharedPunchSnapshot? {
-        guard let data = defaults.data(forKey: snapshotKey) else { return nil }
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601
+
+        if let fileURL = sharedSnapshotFileURL,
+           let fileData = try? Data(contentsOf: fileURL),
+           let decoded = try? decoder.decode(SharedPunchSnapshot.self, from: fileData) {
+            return decoded
+        }
+
+        guard let data = defaults.data(forKey: snapshotKey) else { return nil }
         return try? decoder.decode(SharedPunchSnapshot.self, from: data)
     }
 
     public static func clear() {
         defaults.removeObject(forKey: snapshotKey)
+        if let fileURL = sharedSnapshotFileURL {
+            try? FileManager.default.removeItem(at: fileURL)
+        }
+        #if canImport(WidgetKit)
+        WidgetCenter.shared.reloadAllTimelines()
+        #endif
     }
 }

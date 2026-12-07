@@ -56,6 +56,10 @@ final class AppLifecycleDelegate: NSObject, NSApplicationDelegate {
         return true
     }
 
+    func application(_ application: NSApplication, open urls: [URL]) {
+        openDashboard()
+    }
+
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         widgetController?.closeAll()
         store?.prepareForQuitSynchronously()
@@ -232,11 +236,19 @@ private struct DashboardContainerView: View {
                 }
             )
             payStore.absorbCachedSnapshots()
+            store.publishWidgetSnapshot(payPeriodEvaluation: payStore.evaluation)
             NSApp.setActivationPolicy(.regular)
             NSApp.activate(ignoringOtherApps: true)
         }
         .onChange(of: store.snapshot?.fetchedAt) { _, _ in
             payStore.absorbCachedSnapshots()
+            store.publishWidgetSnapshot(payPeriodEvaluation: payStore.evaluation)
+        }
+        .onChange(of: payStore.evaluation) { _, newEval in
+            store.publishWidgetSnapshot(payPeriodEvaluation: newEval)
+        }
+        .onChange(of: store.policy) { _, _ in
+            store.publishWidgetSnapshot(payPeriodEvaluation: payStore.evaluation)
         }
     }
 }

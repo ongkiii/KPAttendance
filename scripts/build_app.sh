@@ -8,10 +8,14 @@ ZIP_PATH="$ROOT_DIR/build/KPAttendance-macOS.zip"
 CONTENTS_DIR="$BUNDLE_DIR/Contents"
 MACOS_DIR="$CONTENTS_DIR/MacOS"
 RESOURCES_DIR="$CONTENTS_DIR/Resources"
+PLUGINS_DIR="$CONTENTS_DIR/PlugIns"
+WIDGET_BUNDLE="$PLUGINS_DIR/KPAttendanceMacWidgets.appex"
+WIDGET_CONTENTS="$WIDGET_BUNDLE/Contents"
+WIDGET_MACOS="$WIDGET_CONTENTS/MacOS"
 
 cd "$ROOT_DIR"
 
-APP_VERSION="${APP_VERSION:-$(tr -d '[:space:]' < "$ROOT_DIR/VERSION" 2>/dev/null || echo "1.1.0")}"
+APP_VERSION="${APP_VERSION:-$(tr -d '[:space:]' < "$ROOT_DIR/VERSION" 2>/dev/null || echo "1.1.3")}"
 APP_VERSION="${APP_VERSION#v}"
 BUILD_NUMBER="${BUILD_NUMBER:-$(git -C "$ROOT_DIR" rev-list --count HEAD 2>/dev/null || echo "1")}"
 
@@ -23,10 +27,14 @@ if [[ -z "${SDKROOT:-}" ]] && [[ "$(xcode-select -p 2>/dev/null || true)" == "/L
   fi
 fi
 
+EFFECTIVE_SDK="${SDKROOT:-$(xcrun --sdk macosx --show-sdk-path)}"
+ARCH="$(uname -m)"
+
 echo "Building macOS release binary (v$APP_VERSION build $BUILD_NUMBER)..."
 swift build -c release
 
-BIN_PATH="$(swift build -c release --show-bin-path)/KPAttendanceApp"
+BIN_DIR="$(swift build -c release --show-bin-path)"
+BIN_PATH="$BIN_DIR/KPAttendanceApp"
 if [[ ! -f "$BIN_PATH" ]]; then
   echo "Error: executable not found at $BIN_PATH"
   exit 1
@@ -34,9 +42,32 @@ fi
 
 echo "Assembling $BUNDLE_DIR..."
 rm -rf "$BUNDLE_DIR" "$ZIP_PATH"
-mkdir -p "$MACOS_DIR" "$RESOURCES_DIR"
+mkdir -p "$MACOS_DIR" "$RESOURCES_DIR" "$WIDGET_MACOS"
 
 cp "$BIN_PATH" "$MACOS_DIR/KPAttendanceApp"
+
+# Build native macOS Notification Center / Desktop Widget extension (.appex)
+echo "Building macOS WidgetKit extension (KPAttendanceMacWidgets.appex)..."
+swiftc -O \
+  -sdk "$EFFECTIVE_SDK" \
+  -target "${ARCH}-apple-macos14.0" \
+  -parse-as-library \
+  -application-extension \
+  -I "$BIN_DIR" \
+  -L "$BIN_DIR" \
+  -lKPAttendanceCore \
+  -framework WidgetKit \
+  -framework SwiftUI \
+  -framework Foundation \
+  -framework AppKit \
+  -framework Security \
+  -framework UserNotifications \
+  -framework Network \
+  "$ROOT_DIR/macOS/Widgets/KPAttendanceMacWidget.swift" \
+  -o "$WIDGET_MACOS/KPAttendanceMacWidgets"
+
+sed -e "s/__APP_VERSION__/${APP_VERSION}/g" -e "s/__BUILD_NUMBER__/${BUILD_NUMBER}/g" \
+  "$ROOT_DIR/macOS/Widgets/Info.plist" > "$WIDGET_CONTENTS/Info.plist"
 
 # Generate app icon (.icns) using Swift + iconutil if available
 if command -v iconutil >/dev/null 2>&1; then
@@ -73,6 +104,17 @@ cat > "$CONTENTS_DIR/Info.plist" <<PLIST
     <string>${APP_VERSION}</string>
     <key>CFBundleVersion</key>
     <string>${BUILD_NUMBER}</string>
+    <key>CFBundleURLTypes</key>
+    <array>
+        <dict>
+            <key>CFBundleURLName</key>
+            <string>com.angkit.KPAttendance.url</string>
+            <key>CFBundleURLSchemes</key>
+            <array>
+                <string>kpattendance</string>
+            </array>
+        </dict>
+    </array>
     <key>LSMinimumSystemVersion</key>
     <string>14.0</string>
     <key>NSHighResolutionCapable</key>
@@ -81,8 +123,10 @@ cat > "$CONTENTS_DIR/Info.plist" <<PLIST
 </plist>
 PLIST
 
-echo "Ad-hoc signing app bundle..."
-codesign --force --deep --sign - "$BUNDLE_DIR"
+echo "Ad-hoc signing widget extension and app bundle..."
+codesign --force --sign - --entitlements "$ROOT_DIR/macOS/Widgets/KPAttendanceMacWidgets.entitlements" "$WIDGET_BUNDLE"
+codesign --force --sign - "$BUNDLE_DIR"
+codesign --verify --deep --strict "$BUNDLE_DIR"
 
 if command -v ditto >/dev/null 2>&1; then
   ditto -c -k --sequesterRsrc --keepParent "$BUNDLE_DIR" "$ZIP_PATH"

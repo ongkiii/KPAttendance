@@ -504,4 +504,42 @@ struct KPAttendanceCoreTests {
         #expect(decoded.macDownloadURL?.lastPathComponent == "KPAttendance-macOS.zip")
         #expect(decoded.ipaDownloadURL?.lastPathComponent == "KPAttendance-unsigned.ipa")
     }
+
+    @Test("SharedPunchSnapshot ISO-8601 encoding preserves live punch and pay-period fields for widgets")
+    func sharedPunchSnapshotRoundTrip() throws {
+        let now = makeISTDate(year: 2026, month: 12, day: 7, hour: 12, minute: 0, second: 0)
+        let start = makeISTDate(year: 2026, month: 12, day: 7, hour: 8, minute: 45, second: 0)
+        let targetOut = makeISTDate(year: 2026, month: 12, day: 7, hour: 15, minute: 45, second: 0)
+        let snapshot = SharedPunchSnapshot(
+            employeeName: "DEMO FACULTY",
+            employeeId: "1000001",
+            dateString: "07-12-2026",
+            statusLabel: "Active",
+            isActivePunch: true,
+            isOffDay: false,
+            isSaturday: false,
+            winterTimingsEnabled: true,
+            inDate: start,
+            effectiveStartDate: start,
+            outDate: nil,
+            targetOutDate: targetOut,
+            targetSeconds: 7 * 3600,
+            completedDurationSeconds: nil,
+            payPeriodCurrentPct: 95.2,
+            payPeriodProjectedPct: 95.2,
+            payPeriodLeaveBudgetDays: 3.1,
+            payPeriodTitle: "28 Nov – 27 Dec 2026",
+            syncedAt: now
+        )
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .iso8601
+        let data = try encoder.encode(snapshot)
+
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        let decoded = try decoder.decode(SharedPunchSnapshot.self, from: data)
+
+        #expect(decoded == snapshot)
+        #expect(abs(decoded.workedDuration(at: now) - Double(3 * 3600 + 15 * 60)) < 1)
+    }
 }

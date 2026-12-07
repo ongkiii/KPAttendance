@@ -19,6 +19,8 @@ echo "2/4 Building and installing /Applications/KP Attendance.app..."
 rm -rf "/Applications/KP Attendance.app"
 ditto "$ROOT_DIR/build/KP Attendance.app" "/Applications/KP Attendance.app"
 codesign --verify --deep --strict "/Applications/KP Attendance.app"
+/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f -R "/Applications/KP Attendance.app"
+pluginkit -a "/Applications/KP Attendance.app/Contents/PlugIns/KPAttendanceMacWidgets.appex" 2>/dev/null || true
 pkill -x KPAttendanceApp 2>/dev/null || true
 open "/Applications/KP Attendance.app"
 
