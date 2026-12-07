@@ -58,6 +58,7 @@ struct AttendanceHomeAndLockWidget: Widget {
     var body: some WidgetConfiguration {
         StaticConfiguration(kind: kind, provider: AttendanceTimelineProvider()) { entry in
             AttendanceWidgetEntryView(entry: entry)
+                .widgetURL(URL(string: "kpattendance://refresh"))
                 .containerBackground(.fill.tertiary, for: .widget)
         }
         .configurationDisplayName("KP Attendance")
@@ -143,13 +144,18 @@ struct AttendanceWidgetEntryView: View {
                 }
             }
         } else {
+            let diag = SharedWidgetStorage.diagnostics()
             VStack(alignment: .leading, spacing: 6) {
-                Image(systemName: "clock")
+                Image(systemName: diag.containerAccessible ? "arrow.triangle.2.circlepath" : "exclamationmark.triangle")
+                    .foregroundStyle(diag.containerAccessible ? Color.accentColor : Color.orange)
                 Text("KP Attendance")
                     .font(.caption.weight(.bold))
-                Text("Open app to sync.")
+                Text(diag.containerAccessible
+                     ? "Tap widget to sync."
+                     : "App Group missing in signing cert.")
                     .font(.caption2)
                     .foregroundStyle(.secondary)
+                    .lineLimit(3)
             }
         }
     }
@@ -221,13 +227,17 @@ struct AttendanceWidgetEntryView: View {
                 Spacer()
             }
         } else {
+            let diag = SharedWidgetStorage.diagnostics()
             HStack {
-                Image(systemName: "clock.badge.checkmark")
+                Image(systemName: diag.containerAccessible ? "clock.badge.checkmark" : "exclamationmark.triangle")
                     .font(.title2)
-                VStack(alignment: .leading) {
+                    .foregroundStyle(diag.containerAccessible ? Color.accentColor : Color.orange)
+                VStack(alignment: .leading, spacing: 2) {
                     Text("KP Attendance")
                         .font(.headline)
-                    Text("Sign in inside the app to sync live punch data.")
+                    Text(diag.containerAccessible
+                         ? "Tap to open & sync live punch data."
+                         : "App Group missing in signing profile. Check Settings in app.")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }

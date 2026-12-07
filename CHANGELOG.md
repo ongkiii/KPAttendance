@@ -3,6 +3,12 @@
 All notable changes to **KP Attendance** (macOS & iOS) are documented here.
 Every push to `main` automatically updates GitHub Releases and builds synchronized artifacts for both platforms (`KPAttendance-macOS.zip` and `KPAttendance-unsigned.ipa`).
 
+## [v1.1.5] - 2026-12-07
+
+### Fixed
+- **iOS Widget Tap & Live Auto-Sync:** Added the `kpattendance://refresh` widget URL scheme (`Info.plist`, `AttendanceHomeAndLockWidget`, and `.onOpenURL` in `KPAttendanceiOSApp`) so tapping the iOS Home/Lock Screen widget immediately triggers a portal refresh and reloads WidgetKit timelines and Live Activities, alongside automatic syncing on launch, foreground activation, credential sign-in, and attendance/policy/pay-period updates.
+- **Sideloaded / Feather App Group Resolution & Diagnostics:** Upgraded `SharedWidgetStorage` to inspect `embedded.mobileprovision` dynamically for provisioned `com.apple.security.application-groups` identifiers, flush `UserDefaults` + shared JSON writes cleanly, surface clear status in the widget when a signing profile strips App Groups, and add a **Widget & Live Sync** diagnostic section with manual sync in iOS Settings.
+
 ## [v1.1.4] - 2026-12-07
 
 ### Fixed

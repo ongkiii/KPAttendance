@@ -542,4 +542,46 @@ struct KPAttendanceCoreTests {
         #expect(decoded == snapshot)
         #expect(abs(decoded.workedDuration(at: now) - Double(3 * 3600 + 15 * 60)) < 1)
     }
+
+    @Test("Provisioning profile App Group parser extracts groups inside binary CMS wrapper")
+    func parseAppGroupsFromProvisioningBlob() {
+        let plistXML = """
+        <?xml version="1.0" encoding="UTF-8"?>
+        <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+        <plist version="1.0">
+        <dict>
+            <key>AppIDName</key>
+            <string>KPAttendance</string>
+            <key>Entitlements</key>
+            <dict>
+                <key>application-identifier</key>
+                <string>TEAM123.com.angkit.KPAttendance</string>
+                <key>com.apple.security.application-groups</key>
+                <array>
+                    <string>group.com.angkit.KPAttendance.sideload</string>
+                    <string>group.com.example.other</string>
+                </array>
+            </dict>
+        </dict>
+        </plist>
+        """
+        var cmsBlob = Data([0x30, 0x82, 0xFF, 0x00, 0x06, 0x09])
+        cmsBlob.append(Data(plistXML.utf8))
+        cmsBlob.append(Data([0xA0, 0x00, 0xFE, 0xFF]))
+
+        let groups = SharedWidgetStorage.parseAppGroups(fromProvisioningData: cmsBlob)
+        #expect(groups == ["group.com.angkit.KPAttendance.sideload", "group.com.example.other"])
+
+        let missingEntitlementXML = """
+        <plist version="1.0"><dict><key>Entitlements</key><dict></dict></dict></plist>
+        """
+        #expect(SharedWidgetStorage.parseAppGroups(fromProvisioningData: Data(missingEntitlementXML.utf8)).isEmpty)
+    }
+
+    @Test("SharedWidgetStorage diagnostics returns non-empty status detail")
+    func widgetStorageDiagnosticsSmokeTest() {
+        let status = SharedWidgetStorage.diagnostics()
+        #expect(status.defaultGroupIdentifier == SharedWidgetStorage.appGroupIdentifier)
+        #expect(!status.detailMessage.isEmpty)
+    }
 }

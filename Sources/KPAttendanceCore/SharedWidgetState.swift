@@ -82,12 +82,147 @@ public struct SharedPunchSnapshot: Codable, Equatable, Sendable {
     }
 }
 
+public struct WidgetSharingStatus: Sendable, Equatable {
+    public let defaultGroupIdentifier: String
+    public let resolvedGroupIdentifier: String
+    public let provisionedGroupIdentifiers: [String]
+    public let containerAccessible: Bool
+    public let hasSnapshotFile: Bool
+    public let hasDefaultsData: Bool
+    public let snapshotSyncedAt: Date?
+
+    public var isHealthy: Bool {
+        containerAccessible && (hasSnapshotFile || hasDefaultsData)
+    }
+
+    public var detailMessage: String {
+        #if os(macOS)
+        if hasSnapshotFile || hasDefaultsData {
+            return "macOS shared App Support sync is active."
+        }
+        return "Waiting for first attendance sync."
+        #else
+        if !containerAccessible {
+            if provisionedGroupIdentifiers.isEmpty {
+                return "App Group missing from signing profile. Sideloading with a cert that has no App Groups blocks app-to-widget sharing."
+            }
+            return "App Group container unavailable (\(resolvedGroupIdentifier))."
+        }
+        if hasSnapshotFile || hasDefaultsData {
+            return "Shared container active (\(resolvedGroupIdentifier))."
+        }
+        return "Shared container ready (\(resolvedGroupIdentifier)); open Today tab to sync."
+        #endif
+    }
+}
+
 public enum SharedWidgetStorage {
     public static let appGroupIdentifier = "group.com.angkit.KPAttendance"
     private static let snapshotKey = "kp.widget.sharedPunchSnapshot.v1"
 
+    private struct ResolvedGroupConfig: Sendable {
+        let primaryIdentifier: String
+        let provisionedIdentifiers: [String]
+        let candidateIdentifiers: [String]
+    }
+
+    private static let resolvedConfig: ResolvedGroupConfig = resolveGroupConfiguration()
+
+    public static var resolvedAppGroupIdentifier: String {
+        resolvedConfig.primaryIdentifier
+    }
+
+    /// Extracts provisioned App Group identifiers from an `embedded.mobileprovision` CMS/PKCS#7 blob.
+    public static func parseAppGroups(fromProvisioningData data: Data) -> [String] {
+        let startMarker = Data("<plist".utf8)
+        let endMarker = Data("</plist>".utf8)
+        guard let startRange = data.range(of: startMarker),
+              let endRange = data.range(of: endMarker, in: startRange.lowerBound..<data.endIndex) else {
+            return []
+        }
+
+        let plistData = data[startRange.lowerBound..<endRange.upperBound]
+        guard let plist = try? PropertyListSerialization.propertyList(
+            from: Data(plistData),
+            options: [],
+            format: nil
+        ) as? [String: Any],
+        let entitlements = plist["Entitlements"] as? [String: Any] else {
+            return []
+        }
+
+        if let groups = entitlements["com.apple.security.application-groups"] as? [String] {
+            return groups
+                .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+                .filter { !$0.isEmpty }
+        }
+        if let single = entitlements["com.apple.security.application-groups"] as? String {
+            let trimmed = single.trimmingCharacters(in: .whitespacesAndNewlines)
+            return trimmed.isEmpty ? [] : [trimmed]
+        }
+        return []
+    }
+
+    private static func resolveGroupConfiguration() -> ResolvedGroupConfig {
+        #if os(macOS)
+        return ResolvedGroupConfig(
+            primaryIdentifier: appGroupIdentifier,
+            provisionedIdentifiers: [appGroupIdentifier],
+            candidateIdentifiers: [appGroupIdentifier]
+        )
+        #else
+        var provisioned: [String] = []
+        let candidateProvisionURLs: [URL?] = [
+            Bundle.main.url(forResource: "embedded", withExtension: "mobileprovision"),
+            // Extensions inside `PlugIns/*.appex` fall back to the host `.app` bundle if needed.
+            Bundle.main.bundleURL
+                .deletingLastPathComponent()
+                .deletingLastPathComponent()
+                .appendingPathComponent("embedded.mobileprovision")
+        ]
+        for case let url? in candidateProvisionURLs {
+            if let data = try? Data(contentsOf: url) {
+                let parsed = parseAppGroups(fromProvisioningData: data)
+                if !parsed.isEmpty {
+                    provisioned = parsed
+                    break
+                }
+            }
+        }
+
+        var orderedCandidates: [String] = []
+        func appendUnique(_ id: String) {
+            if !orderedCandidates.contains(id) {
+                orderedCandidates.append(id)
+            }
+        }
+
+        if provisioned.contains(appGroupIdentifier) {
+            appendUnique(appGroupIdentifier)
+        }
+        for id in provisioned where id.localizedCaseInsensitiveContains("KPAttendance") {
+            appendUnique(id)
+        }
+        for id in provisioned {
+            appendUnique(id)
+        }
+        appendUnique(appGroupIdentifier)
+
+        let working = orderedCandidates.first {
+            FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: $0) != nil
+        }
+        let primary = working ?? orderedCandidates.first ?? appGroupIdentifier
+
+        return ResolvedGroupConfig(
+            primaryIdentifier: primary,
+            provisionedIdentifiers: provisioned,
+            candidateIdentifiers: orderedCandidates
+        )
+        #endif
+    }
+
     private static var defaults: UserDefaults {
-        UserDefaults(suiteName: appGroupIdentifier) ?? .standard
+        UserDefaults(suiteName: resolvedAppGroupIdentifier) ?? .standard
     }
 
     private static var sharedContainerDirectoryURL: URL? {
@@ -103,7 +238,12 @@ public enum SharedWidgetStorage {
             .appendingPathComponent("Application Support", isDirectory: true)
             .appendingPathComponent("KPAttendance", isDirectory: true)
         #else
-        return FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: appGroupIdentifier)
+        for identifier in resolvedConfig.candidateIdentifiers {
+            if let url = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: identifier) {
+                return url
+            }
+        }
+        return nil
         #endif
     }
 
@@ -111,11 +251,30 @@ public enum SharedWidgetStorage {
         sharedContainerDirectoryURL?.appendingPathComponent("widget-snapshot.json")
     }
 
+    public static func diagnostics() -> WidgetSharingStatus {
+        let dirURL = sharedContainerDirectoryURL
+        let fileURL = sharedSnapshotFileURL
+        let hasFile = fileURL.map { FileManager.default.fileExists(atPath: $0.path) } ?? false
+        let hasDefaults = defaults.data(forKey: snapshotKey) != nil
+        let loaded = load()
+        return WidgetSharingStatus(
+            defaultGroupIdentifier: appGroupIdentifier,
+            resolvedGroupIdentifier: resolvedAppGroupIdentifier,
+            provisionedGroupIdentifiers: resolvedConfig.provisionedIdentifiers,
+            containerAccessible: dirURL != nil,
+            hasSnapshotFile: hasFile,
+            hasDefaultsData: hasDefaults,
+            snapshotSyncedAt: loaded?.syncedAt
+        )
+    }
+
     public static func save(_ snapshot: SharedPunchSnapshot) {
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .iso8601
         if let data = try? encoder.encode(snapshot) {
-            defaults.set(data, forKey: snapshotKey)
+            let suite = defaults
+            suite.set(data, forKey: snapshotKey)
+            suite.synchronize()
             if let fileURL = sharedSnapshotFileURL {
                 let dirURL = fileURL.deletingLastPathComponent()
                 try? FileManager.default.createDirectory(at: dirURL, withIntermediateDirectories: true)
@@ -142,7 +301,9 @@ public enum SharedWidgetStorage {
     }
 
     public static func clear() {
-        defaults.removeObject(forKey: snapshotKey)
+        let suite = defaults
+        suite.removeObject(forKey: snapshotKey)
+        suite.synchronize()
         if let fileURL = sharedSnapshotFileURL {
             try? FileManager.default.removeItem(at: fileURL)
         }

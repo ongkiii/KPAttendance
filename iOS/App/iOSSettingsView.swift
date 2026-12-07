@@ -49,6 +49,8 @@ struct iOSSettingsView: View {
                     }
                 }
 
+                iOSWidgetSyncStatusSection(store: store)
+
                 iOSAboutUpdatesSection(
                     updater: ReleaseUpdater.shared,
                     copiedFeatherURL: $copiedFeatherURL
@@ -63,6 +65,58 @@ struct iOSSettingsView: View {
                 satMin = Int((store.policy.saturdayTargetSeconds / 60).rounded())
                 halfDayMin = Int((store.policy.halfDayTargetSeconds / 60).rounded())
             }
+        }
+    }
+}
+
+private struct iOSWidgetSyncStatusSection: View {
+    @Bindable var store: AttendanceStore
+    @State private var diag = SharedWidgetStorage.diagnostics()
+    @State private var isSyncing = false
+
+    var body: some View {
+        Section("Widget & Live Sync") {
+            LabeledContent("Shared Storage") {
+                Text(diag.containerAccessible ? "Active" : "Blocked")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(diag.containerAccessible ? .green : .orange)
+            }
+
+            LabeledContent("App Group", value: diag.resolvedGroupIdentifier)
+
+            if let syncedAt = diag.snapshotSyncedAt {
+                LabeledContent("Last Widget Push") {
+                    Text(syncedAt.formatted(date: .omitted, time: .shortened))
+                        .font(.caption.monospacedDigit())
+                        .foregroundStyle(.secondary)
+                }
+            }
+
+            Text(diag.detailMessage)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+
+            Button {
+                Task {
+                    isSyncing = true
+                    await store.refreshAll()
+                    try? await Task.sleep(for: .milliseconds(150))
+                    diag = SharedWidgetStorage.diagnostics()
+                    isSyncing = false
+                }
+            } label: {
+                HStack {
+                    Text("Sync Attendance & Push to Widget")
+                    Spacer()
+                    if isSyncing {
+                        ProgressView()
+                    }
+                }
+            }
+            .disabled(isSyncing || !store.hasSavedCredentials)
+        }
+        .onAppear {
+            diag = SharedWidgetStorage.diagnostics()
         }
     }
 }
