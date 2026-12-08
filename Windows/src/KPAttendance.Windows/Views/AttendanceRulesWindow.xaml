@@ -1,0 +1,55 @@
+<Window x:Class="KPAttendance.Windows.Views.AttendanceRulesWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Attendance Info"
+        Width="560"
+        SizeToContent="Height"
+        WindowStartupLocation="CenterOwner"
+        ResizeMode="NoResize"
+        Icon="/Assets/app.ico"
+        Background="#F4F6FA">
+    <StackPanel Margin="22">
+        <DockPanel LastChildFill="True" Margin="0,0,0,10">
+            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                <ToggleButton Content="{Binding WinterToggleLabel}"
+                              IsChecked="{Binding WinterTimingsEnabled}"
+                              Style="{StaticResource WinterPillToggleStyle}"
+                              Margin="0,0,8,0" />
+                <Button Content="Done"
+                        IsDefault="True"
+                        Style="{StaticResource PrimaryButtonStyle}"
+                        Padding="14,5"
+                        Click="OnDoneClick" />
+            </StackPanel>
+            <TextBlock Text="Attendance Info" FontSize="20" FontWeight="Bold" VerticalAlignment="Center" />
+        </DockPanel>
+
+        <TextBlock Text="{Binding SettingsTimingsCaption}"
+                   Foreground="#5B6475"
+                   FontSize="12.5"
+                   TextWrapping="Wrap"
+                   Margin="0,0,0,14" />
+
+        <Border Style="{StaticResource SurfaceCardBorder}" Padding="16">
+            <StackPanel>
+                <TextBlock Text="Full-Day Presence (Mon–Fri)" FontWeight="SemiBold" FontSize="13.5" />
+                <TextBlock x:Name="FullDayDetail" Foreground="#5B6475" FontSize="12" TextWrapping="Wrap" Margin="0,2,0,12" />
+
+                <TextBlock Text="Forenoon Present (Afternoon Leave / Half-Day)" FontWeight="SemiBold" FontSize="13.5" />
+                <TextBlock x:Name="ForenoonDetail" Foreground="#5B6475" FontSize="12" TextWrapping="Wrap" Margin="0,2,0,12" />
+
+                <TextBlock Text="Afternoon Present (Forenoon Leave / Half-Day)" FontWeight="SemiBold" FontSize="13.5" />
+                <TextBlock x:Name="AfternoonDetail" Foreground="#5B6475" FontSize="12" TextWrapping="Wrap" Margin="0,2,0,12" />
+
+                <TextBlock Text="Saturday (Half-Day Forenoon)" FontWeight="SemiBold" FontSize="13.5" />
+                <TextBlock x:Name="SaturdayDetail" Foreground="#5B6475" FontSize="12" TextWrapping="Wrap" Margin="0,2,0,0" />
+            </StackPanel>
+        </Border>
+
+        <TextBlock Text="Tip: Toggle Winter (+1h) anytime from Today's card, the System Tray flyout, or Settings. Switch Weekday mode between Full Day, Forenoon (4h), and Afternoon (4h) when taking half-day leave."
+                   Foreground="#5B6475"
+                   FontSize="11.5"
+                   TextWrapping="Wrap"
+                   Margin="0,12,0,0" />
+    </StackPanel>
+</Window>

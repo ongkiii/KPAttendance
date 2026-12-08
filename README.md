@@ -1,7 +1,7 @@
 <div align="center">
   <img src="assets/icon.png" alt="KP Attendance Icon" width="88" height="88" />
   <h1>KP Attendance</h1>
-  <p><strong>Native macOS, iOS &amp; Android Attendance Tracker for Christ University KnowledgePro</strong></p>
+  <p><strong>Native macOS, iOS, Android &amp; Windows Attendance Tracker for Christ University KnowledgePro</strong></p>
 
   <p>
     <a href="https://github.com/ongkiii/KPAttendance/releases/latest">
@@ -13,6 +13,7 @@
     <img src="https://img.shields.io/badge/macOS-14%2B-000000?style=flat-square&logo=apple" alt="macOS 14+" />
     <img src="https://img.shields.io/badge/iOS-17%2B%20IPA-29A19C?style=flat-square&logo=apple" alt="iOS 17+" />
     <img src="https://img.shields.io/badge/Android-8.0%2B%20APK-3DDC84?style=flat-square&logo=android" alt="Android 8.0+" />
+    <img src="https://img.shields.io/badge/Windows-10%2F11%20Setup-0078D4?style=flat-square&logo=windows" alt="Windows 10/11" />
   </p>
 
   <p>
@@ -24,16 +25,16 @@
 
 ---
 
-**KP Attendance** is a lightweight, native SwiftUI companion for faculty and staff using the **KnowledgePro** biometric attendance portal. Both the macOS app and iOS app share a single verified core ([`KPAttendanceCore`](Sources/KPAttendanceCore)) so attendance rules, pay-period math, Winter Timings, and network retry behavior always stay in sync across Apple devices.
+**KP Attendance** is a lightweight, native companion for faculty and staff using the **KnowledgePro** biometric attendance portal (with strictly-secondary **ESPro** backup support). Attendance rules, pay-period math, Winter Timings, and network retry behavior stay synchronized across macOS, iOS, Android, and Windows.
 
 ## Features
 
-### Shared Core Rules (macOS & iOS)
+### Shared Core Rules (macOS, iOS, Android & Windows)
 - **Live Elapsed & Target Out Countdown:** Parses official server punch timestamps (`punchInTimeMilliSec`) and calculates remaining time (`7h` Mon–Fri, `4h` Saturdays & half-days).
 - **Winter Timings (`+1 hr`) Toggle:** Switches cleanly between regular (`07:45 AM – 09:15 AM`, afternoon `12:15 PM`) and Winter operational schedules (`08:45 AM – 10:15 AM`, afternoon `1:15 PM`).
 - **85% Pay Period Tracker (`28th → 27th`):** Computes working day weights (`1.0` weekday, `0.5` Saturday), automatically excludes Sundays, Gazetted holidays, and off 3rd Saturdays (respecting server-updated working Saturdays), includes an interactive **Holiday Calendar editor**, and simulates leave allowances (full days / half days).
-- **Automatic Timeout & Network Recovery:** Retries transient network/timeout failures with exponential backoff (`5s → 15s → 30s → 60s`) and monitors network recovery (`NWPathMonitor`), while **never** auto-retrying invalid passwords, lockouts, or active single-session conflicts.
-- **In-App Updates & Changelog Viewer:** Checks [GitHub Releases](https://github.com/ongkiii/KPAttendance/releases) directly from Settings on both macOS and iOS.
+- **Automatic Timeout & Network Recovery:** Retries transient network/timeout failures with exponential backoff (`5s → 15s → 30s → 60s`) and monitors network recovery, while **never** auto-retrying invalid passwords, lockouts, or active single-session conflicts.
+- **In-App Updates & Changelog Viewer:** Checks [GitHub Releases](https://github.com/ongkiii/KPAttendance/releases) directly from Settings across platforms.
 
 ### macOS App (`KP Attendance.app`)
 - Native **Menu Bar live timer**, elapsed progress, and one-click dashboard.
@@ -54,11 +55,23 @@
 - **Ongoing Live Shift Notification** + scheduled **Minimum Hours Completed** alerts.
 - Credentials and ESPro session tokens stored encrypted using **Android Keystore (`AES-256-GCM`)**.
 
+### Windows App, System Tray, Floating Widget & Setup Installer (`KPAttendance-v<version>-Windows-Setup.exe`)
+- Native **.NET 8 WPF + Microsoft Edge WebView2** desktop app ([`Windows/`](Windows)) compiled & packaged via Inno Setup (`KPAttendance-v<version>-Windows-Setup.exe`, self-contained x64 with zero `.NET` prerequisite).
+- **System Tray Live Badge & Flyout:** Status-colored tray icon, live elapsed/remaining hover tooltip, left-click flyout dashboard (`Close-to-Tray`), optional Windows startup launch (`--background`), and bounded portal logout on quit.
+- **Floating Desktop Widget:** Translucent frameless widget (`Compact` & `Standard` sizes) with 1-second live timer, target out, and `85%` cycle budget — draggable across monitors and configurable to **Pin to Desktop** (`HWND_BOTTOM`) or **Float Above Windows**.
+- **Edge WebView2 ESPro Sign-In & Windows Toast Notifications:** Handles interactive ESPro reCAPTCHA fallback login and sends native Windows Toast notifications for `"Minimum Hours Completed"`.
+- Credentials and ESPro tokens stored encrypted using **Windows DPAPI (`ProtectedData`)**.
+
 ---
 
 ## Downloads & Installation
 
 All builds are compiled automatically in GitHub Actions and published in **[Releases](https://github.com/ongkiii/KPAttendance/releases)**.
+
+### Windows (`KPAttendance-v<version>-Windows-Setup.exe`)
+1. Download **`KPAttendance-v<version>-Windows-Setup.exe`** from the [latest release](https://github.com/ongkiii/KPAttendance/releases/latest).
+2. Run the setup wizard (installs cleanly per-user with Start Menu/AppUserModelID notification support, optional Desktop shortcut & optional Windows startup background launch).
+3. *(First-run SmartScreen note: because community builds are unsigned, click **More info → Run anyway** if Windows SmartScreen prompts.)*
 
 ### macOS (`KPAttendance-v<version>-macOS.zip`)
 1. Download **`KPAttendance-v<version>-macOS.zip`** from the [latest release](https://github.com/ongkiii/KPAttendance/releases/latest).
@@ -88,13 +101,13 @@ All builds are compiled automatically in GitHub Actions and published in **[Rele
 
 ## Automated Sync & Release Pipeline
 
-Every push to `main` automatically runs [`.github/workflows/release.yml`](.github/workflows/release.yml) on `macos-15`:
-1. Runs `swift test` across shared [`KPAttendanceCore`](Sources/KPAttendanceCore).
-2. Stamps the unified version from [`VERSION`](VERSION) (auto-bumping patch version when new commits arrive without a manual bump) into macOS (`Info.plist`), iOS + Widget Extension (`project.yml` / `Info.plist`), and Android (`BuildConfig` / `versionName` / `versionCode`).
-3. Builds **all three** `KPAttendance-v<version>-macOS.zip`, `KPAttendance-v<version>-unsigned.ipa`, and `KPAttendance-v<version>.apk`.
-4. Updates [`CHANGELOG.md`](CHANGELOG.md), publishes a new **GitHub Release** with SHA-256 checksums, and updates the `feather-repo` feed.
+Every push to `main` automatically runs [`.github/workflows/release.yml`](.github/workflows/release.yml) across `ubuntu-latest`, `macos-15`, and `windows-latest`:
+1. Resolves the unified version from [`VERSION`](VERSION) (auto-bumping patch version when new commits arrive without a manual bump) and updates [`CHANGELOG.md`](CHANGELOG.md) + `project.yml`.
+2. Runs `swift test` across shared [`KPAttendanceCore`](Sources/KPAttendanceCore) and builds `KPAttendance-v<version>-macOS.zip`, `KPAttendance-v<version>-unsigned.ipa`, and `KPAttendance-v<version>.apk` on `macos-15`.
+3. In parallel on `windows-latest`, runs `dotnet test` across [`Windows/KPAttendance.sln`](Windows/KPAttendance.sln), publishes self-contained `win-x64`, and packages `KPAttendance-v<version>-Windows-Setup.exe` via Inno Setup.
+4. Publishes ONE unified **GitHub Release** with all 4 platform installers/packages, `SHA256SUMS.txt`, and `feather-repo` updates.
 
-To sync both platforms locally from a workstation, run:
+To sync Apple/Android locally from a macOS workstation, run:
 ```bash
 ./scripts/sync_all.sh
 ```
@@ -104,7 +117,7 @@ To sync both platforms locally from a workstation, run:
 ## Build from Source
 
 ```bash
-# Run shared unit tests
+# Run shared Swift unit tests
 swift test
 
 # Build macOS .app bundle + release zip
@@ -117,6 +130,11 @@ swift test
 ./scripts/build_apk.sh
 ```
 
+On Windows (PowerShell with .NET 8 SDK + Inno Setup 6):
+```powershell
+.\scripts\build_windows.ps1
+```
+
 ## Privacy & Security
-- Credentials are stored **only** on your device inside Apple **Keychain** (`com.angkit.KPAttendance`) or **Android Keystore** (`AES-256-GCM`).
-- Network requests communicate directly with the Christ University KnowledgePro portal (plus optional public GitHub Releases checks for app updates). Zero analytics, tracking, or external servers are used.
+- Credentials and ESPro session tokens are stored **only** on your device inside Apple **Keychain** (`com.angkit.KPAttendance`), **Android Keystore** (`AES-256-GCM`), or **Windows DPAPI** (`ProtectedData`, scoped to the signed-in Windows user).
+- Network requests communicate directly with the Christ University KnowledgePro / ESPro portals (plus optional public GitHub Releases checks for app updates). Zero analytics, tracking, or external servers are used.

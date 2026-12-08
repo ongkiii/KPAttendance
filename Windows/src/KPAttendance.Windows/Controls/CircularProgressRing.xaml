@@ -1,0 +1,11 @@
+<UserControl x:Class="KPAttendance.Windows.Controls.CircularProgressRing"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             SnapsToDevicePixels="True"
+             UseLayoutRounding="True">
+    <Grid x:Name="RootGrid">
+        <Ellipse x:Name="TrackEllipse" Stroke="#180F172A" Fill="Transparent" />
+        <Ellipse x:Name="FullEllipse" Visibility="Collapsed" Fill="Transparent" />
+        <Path x:Name="ProgressArc" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Fill="Transparent" />
+    </Grid>
+</UserControl>

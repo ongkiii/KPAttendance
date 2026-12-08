@@ -1,0 +1,426 @@
+using System.Globalization;
+using KPAttendance.Core.Formatting;
+using KPAttendance.Core.Models;
+
+namespace KPAttendance.Core.PayPeriod;
+
+public readonly record struct PayPeriodIdentifier(int EndYear, int EndMonth)
+{
+    public static PayPeriodIdentifier Current(DateTimeOffset? date = null)
+    {
+        var ist = IstTime.ToIst(date ?? IstTime.Now);
+        if (ist.Day >= 28)
+        {
+            var next = new DateTime(ist.Year, ist.Month, 1).AddMonths(1);
+            return new PayPeriodIdentifier(next.Year, next.Month);
+        }
+
+        return new PayPeriodIdentifier(ist.Year, ist.Month);
+    }
+
+    public (int Year, int Month) StartYearMonth
+    {
+        get
+        {
+            var prev = new DateTime(EndYear, EndMonth, 1).AddMonths(-1);
+            return (prev.Year, prev.Month);
+        }
+    }
+
+    public DateTimeOffset StartDate
+    {
+        get
+        {
+            var (sy, sm) = StartYearMonth;
+            return IstTime.MakeIst(sy, sm, 28);
+        }
+    }
+
+    public DateTimeOffset EndDate => IstTime.MakeIst(EndYear, EndMonth, 27);
+
+    public PayPeriodIdentifier Stepped(int deltaMonths)
+    {
+        var moved = new DateTime(EndYear, EndMonth, 1).AddMonths(deltaMonths);
+        return new PayPeriodIdentifier(moved.Year, moved.Month);
+    }
+
+    public string DisplayTitle
+    {
+        get
+        {
+            var startStr = StartDate.ToString("d MMM", CultureInfo.InvariantCulture);
+            var endStr = EndDate.ToString("d MMM yyyy", CultureInfo.InvariantCulture);
+            return $"{startStr} – {endStr}";
+        }
+    }
+}
+
+public enum PlannedDayOverride
+{
+    None,
+    PlannedFullLeave,
+    PlannedHalfLeave,
+    ForceWorkingThirdSaturday
+}
+
+public enum PayPeriodDayClassificationKind
+{
+    Sunday,
+    Holiday,
+    ThirdSaturdayOff,
+    Present,
+    Absent,
+    UpcomingWorkday
+}
+
+public sealed record PayPeriodDayClassification(
+    PayPeriodDayClassificationKind Kind,
+    string HolidayName = "",
+    bool IsGuaranteedHoliday = false,
+    double EarnedWeight = 0,
+    double FullWeight = 0,
+    bool IsLiveToday = false,
+    double MissedWeight = 0,
+    double UpcomingWeight = 0,
+    double PlannedLeave = 0)
+{
+    public bool IsExcluded => Kind is
+        PayPeriodDayClassificationKind.Sunday or
+        PayPeriodDayClassificationKind.Holiday or
+        PayPeriodDayClassificationKind.ThirdSaturdayOff;
+
+    public static PayPeriodDayClassification Sunday() => new(PayPeriodDayClassificationKind.Sunday);
+    public static PayPeriodDayClassification Holiday(string name, bool isGuaranteed) =>
+        new(PayPeriodDayClassificationKind.Holiday, HolidayName: name, IsGuaranteedHoliday: isGuaranteed);
+    public static PayPeriodDayClassification ThirdSaturdayOff() => new(PayPeriodDayClassificationKind.ThirdSaturdayOff);
+    public static PayPeriodDayClassification Present(double earnedWeight, double fullWeight, bool isLiveToday) =>
+        new(PayPeriodDayClassificationKind.Present, EarnedWeight: earnedWeight, FullWeight: fullWeight, IsLiveToday: isLiveToday);
+    public static PayPeriodDayClassification Absent(double missedWeight, double fullWeight) =>
+        new(PayPeriodDayClassificationKind.Absent, MissedWeight: missedWeight, FullWeight: fullWeight);
+    public static PayPeriodDayClassification UpcomingWorkday(double weight, double plannedLeave) =>
+        new(PayPeriodDayClassificationKind.UpcomingWorkday, UpcomingWeight: weight, PlannedLeave: plannedLeave);
+}
+
+public sealed record PayPeriodDaySummary(
+    string DateString,
+    DateTimeOffset Date,
+    bool IsSaturday,
+    bool IsThirdSaturday,
+    bool IsFuture,
+    bool IsToday,
+    AttendanceDay? PortalRecord,
+    PayPeriodDayClassification Classification)
+{
+    public double ScheduledWeight => Classification.Kind switch
+    {
+        PayPeriodDayClassificationKind.Present or PayPeriodDayClassificationKind.Absent => Classification.FullWeight,
+        PayPeriodDayClassificationKind.UpcomingWorkday => Classification.UpcomingWeight,
+        _ => 0
+    };
+
+    public double EarnedSoFarWeight => Classification.Kind == PayPeriodDayClassificationKind.Present
+        ? Classification.EarnedWeight
+        : 0;
+
+    public double ProjectedEarnedWeight => Classification.Kind switch
+    {
+        PayPeriodDayClassificationKind.Present => Classification.EarnedWeight,
+        PayPeriodDayClassificationKind.UpcomingWorkday => Math.Max(0, Classification.UpcomingWeight - Classification.PlannedLeave),
+        _ => 0
+    };
+}
+
+public sealed record PayPeriodEvaluation(
+    PayPeriodIdentifier Period,
+    double TargetPercentage,
+    IReadOnlyList<PayPeriodDaySummary> Days,
+    double TotalScheduledWeight,
+    double ElapsedScheduledWeight,
+    double UpcomingScheduledWeight,
+    double EarnedSoFarWeight,
+    double AbsenceUsedSoFarWeight,
+    double PlannedFutureLeaveWeight,
+    double ProjectedEarnedWeight,
+    double RequiredTotalEarnedWeight,
+    double MaxTotalAbsenceWeight,
+    double RemainingLeaveBudgetWeight,
+    double? CurrentPercentage,
+    double? ProjectedPercentage,
+    int ExcludedSundays,
+    int ExcludedHolidays,
+    int ExcludedThirdSaturdays)
+{
+    public int MaxRemainingFullWeekdays => (int)Math.Floor(RemainingLeaveBudgetWeight + 1e-9);
+    public int MaxRemainingHalfDays => (int)Math.Floor((RemainingLeaveBudgetWeight / 0.5) + 1e-9);
+    public bool IsProjectedSafe => ProjectedPercentage is null || ProjectedPercentage.Value + 1e-6 >= TargetPercentage * 100.0;
+}
+
+public static class PayPeriodCalculator
+{
+    public static PayPeriodEvaluation Evaluate(
+        PayPeriodIdentifier period,
+        IReadOnlyDictionary<string, AttendanceDay> recordsByDate,
+        IReadOnlyDictionary<string, HolidayEntry> holidaysByDate,
+        IReadOnlyDictionary<string, PlannedDayOverride> overridesByDate,
+        IReadOnlyDictionary<string, bool>? thirdSatOverrides = null,
+        IReadOnlySet<string>? halfDayDates = null,
+        double targetPercentage = 0.85,
+        DateTimeOffset? referenceNow = null)
+    {
+        thirdSatOverrides ??= new Dictionary<string, bool>();
+        halfDayDates ??= new HashSet<string>();
+
+        var nowIst = IstTime.ToIst(referenceNow ?? IstTime.Now);
+        var todayStart = IstTime.StartOfDay(nowIst);
+        var cursor = period.StartDate;
+        var end = period.EndDate;
+
+        var summaries = new List<PayPeriodDaySummary>();
+        while (cursor <= end)
+        {
+            var dateStr = TimeFormatting.DdMmYyyy(cursor);
+            var istCursor = IstTime.ToIst(cursor);
+            var isSunday = istCursor.DayOfWeek == DayOfWeek.Sunday;
+            var isSaturday = istCursor.DayOfWeek == DayOfWeek.Saturday;
+            var isThirdSat = isSaturday && istCursor.Day is >= 15 and <= 21;
+            var baseWeight = isSaturday ? 0.5 : 1.0;
+            var isToday = cursor == todayStart;
+            var isFuture = cursor > todayStart;
+
+            recordsByDate.TryGetValue(dateStr, out var portalRecord);
+            holidaysByDate.TryGetValue(dateStr, out var holiday);
+            var dayOverride = overridesByDate.TryGetValue(dateStr, out var ov) ? ov : PlannedDayOverride.None;
+
+            PayPeriodDayClassification classification;
+            if (isSunday)
+            {
+                classification = PayPeriodDayClassification.Sunday();
+            }
+            else if (holiday is { IsEnabled: true, Kind: HolidayKind.Gazetted })
+            {
+                if (portalRecord is not null &&
+                    portalRecord.Status.Kind is AttendanceStatusKind.Present or AttendanceStatusKind.InProgress)
+                {
+                    var earned = EarnedUnit(baseWeight, !isSaturday && halfDayDates.Contains(dateStr));
+                    classification = PayPeriodDayClassification.Present(earned, baseWeight, portalRecord.Status.Kind == AttendanceStatusKind.InProgress);
+                }
+                else
+                {
+                    classification = PayPeriodDayClassification.Holiday(holiday.Name, true);
+                }
+            }
+            else if (portalRecord is not null && portalRecord.Status.Kind == AttendanceStatusKind.Holiday)
+            {
+                classification = PayPeriodDayClassification.Holiday(holiday?.Name ?? "Portal Holiday", false);
+            }
+            else if (holiday is { IsEnabled: true })
+            {
+                if (portalRecord is not null &&
+                    portalRecord.Status.Kind is AttendanceStatusKind.Present or AttendanceStatusKind.InProgress)
+                {
+                    var earned = EarnedUnit(baseWeight, !isSaturday && halfDayDates.Contains(dateStr));
+                    classification = PayPeriodDayClassification.Present(earned, baseWeight, portalRecord.Status.Kind == AttendanceStatusKind.InProgress);
+                }
+                else
+                {
+                    classification = PayPeriodDayClassification.Holiday(holiday.Name, false);
+                }
+            }
+            else if (isThirdSat)
+            {
+                var serverWorkedOrMarked = portalRecord is not null && portalRecord.Status.Kind switch
+                {
+                    AttendanceStatusKind.Present or AttendanceStatusKind.InProgress or AttendanceStatusKind.Partial or AttendanceStatusKind.Absent => true,
+                    _ => portalRecord.InDate is not null
+                };
+
+                bool? explicitThirdSatWorking = null;
+                if (thirdSatOverrides.TryGetValue(dateStr, out var ovThird))
+                {
+                    explicitThirdSatWorking = ovThird;
+                }
+                else if (dayOverride == PlannedDayOverride.ForceWorkingThirdSaturday)
+                {
+                    explicitThirdSatWorking = true;
+                }
+                else if (HolidayCatalog.OfficialWorkingThirdSaturdays.Contains(dateStr))
+                {
+                    explicitThirdSatWorking = true;
+                }
+
+                var isWorkingThirdSat = serverWorkedOrMarked || explicitThirdSatWorking == true;
+                classification = !isWorkingThirdSat
+                    ? PayPeriodDayClassification.ThirdSaturdayOff()
+                    : ClassifyWorkday(baseWeight, true, isFuture, isToday, portalRecord, dayOverride, false);
+            }
+            else
+            {
+                classification = ClassifyWorkday(
+                    baseWeight,
+                    isSaturday,
+                    isFuture,
+                    isToday,
+                    portalRecord,
+                    dayOverride,
+                    !isSaturday && halfDayDates.Contains(dateStr));
+            }
+
+            summaries.Add(new PayPeriodDaySummary(
+                dateStr,
+                cursor,
+                isSaturday,
+                isThirdSat,
+                isFuture,
+                isToday,
+                portalRecord,
+                classification));
+
+            cursor = IstTime.MakeIst(istCursor.Year, istCursor.Month, istCursor.Day).AddDays(1);
+            var nextIst = IstTime.ToIst(cursor);
+            cursor = IstTime.MakeIst(nextIst.Year, nextIst.Month, nextIst.Day);
+        }
+
+        double totalScheduled = 0;
+        double elapsedScheduled = 0;
+        double upcomingScheduled = 0;
+        double earnedSoFar = 0;
+        double plannedFutureLeave = 0;
+        int excludedSundays = 0;
+        int excludedHolidays = 0;
+        int excludedThirdSats = 0;
+
+        foreach (var item in summaries)
+        {
+            switch (item.Classification.Kind)
+            {
+                case PayPeriodDayClassificationKind.Sunday:
+                    excludedSundays++;
+                    break;
+                case PayPeriodDayClassificationKind.Holiday:
+                    excludedHolidays++;
+                    break;
+                case PayPeriodDayClassificationKind.ThirdSaturdayOff:
+                    excludedThirdSats++;
+                    break;
+                case PayPeriodDayClassificationKind.Present:
+                    totalScheduled += item.Classification.FullWeight;
+                    elapsedScheduled += item.Classification.FullWeight;
+                    earnedSoFar += item.Classification.EarnedWeight;
+                    break;
+                case PayPeriodDayClassificationKind.Absent:
+                    totalScheduled += item.Classification.FullWeight;
+                    elapsedScheduled += item.Classification.FullWeight;
+                    break;
+                case PayPeriodDayClassificationKind.UpcomingWorkday:
+                    totalScheduled += item.Classification.UpcomingWeight;
+                    upcomingScheduled += item.Classification.UpcomingWeight;
+                    plannedFutureLeave += item.Classification.PlannedLeave;
+                    break;
+            }
+        }
+
+        var absenceUsedSoFar = Math.Max(0, elapsedScheduled - earnedSoFar);
+        var requiredEarned = targetPercentage * totalScheduled;
+        var maxTotalAbsence = Math.Max(0, totalScheduled - requiredEarned);
+        var remainingBudget = Math.Max(0, maxTotalAbsence - absenceUsedSoFar);
+        var projectedEarned = earnedSoFar + Math.Max(0, upcomingScheduled - plannedFutureLeave);
+
+        double? currentPct = elapsedScheduled > 0 ? (earnedSoFar / elapsedScheduled) * 100.0 : null;
+        double? projectedPct = totalScheduled > 0 ? (projectedEarned / totalScheduled) * 100.0 : null;
+
+        return new PayPeriodEvaluation(
+            Period: period,
+            TargetPercentage: targetPercentage,
+            Days: summaries,
+            TotalScheduledWeight: totalScheduled,
+            ElapsedScheduledWeight: elapsedScheduled,
+            UpcomingScheduledWeight: upcomingScheduled,
+            EarnedSoFarWeight: earnedSoFar,
+            AbsenceUsedSoFarWeight: absenceUsedSoFar,
+            PlannedFutureLeaveWeight: plannedFutureLeave,
+            ProjectedEarnedWeight: projectedEarned,
+            RequiredTotalEarnedWeight: requiredEarned,
+            MaxTotalAbsenceWeight: maxTotalAbsence,
+            RemainingLeaveBudgetWeight: remainingBudget,
+            CurrentPercentage: currentPct,
+            ProjectedPercentage: projectedPct,
+            ExcludedSundays: excludedSundays,
+            ExcludedHolidays: excludedHolidays,
+            ExcludedThirdSaturdays: excludedThirdSats);
+    }
+
+    private static PayPeriodDayClassification ClassifyWorkday(
+        double baseWeight,
+        bool isSaturday,
+        bool isFuture,
+        bool isToday,
+        AttendanceDay? portalRecord,
+        PlannedDayOverride dayOverride,
+        bool isHalfDayWeekday)
+    {
+        if (isFuture)
+        {
+            var planned = dayOverride switch
+            {
+                PlannedDayOverride.PlannedFullLeave => baseWeight,
+                PlannedDayOverride.PlannedHalfLeave => Math.Min(baseWeight, 0.5),
+                _ => 0.0
+            };
+            return PayPeriodDayClassification.UpcomingWorkday(baseWeight, planned);
+        }
+
+        if (portalRecord is not null)
+        {
+            switch (portalRecord.Status.Kind)
+            {
+                case AttendanceStatusKind.Present:
+                case AttendanceStatusKind.InProgress:
+                    var earned = EarnedUnit(baseWeight, isHalfDayWeekday);
+                    return PayPeriodDayClassification.Present(
+                        earned,
+                        baseWeight,
+                        portalRecord.Status.Kind == AttendanceStatusKind.InProgress);
+
+                case AttendanceStatusKind.Partial:
+                    var worked = portalRecord.WorkedDurationSeconds();
+                    if (isSaturday && worked >= 4 * 3600)
+                    {
+                        return PayPeriodDayClassification.Present(0.5, 0.5, false);
+                    }
+                    if (!isSaturday && worked >= 4 * 3600)
+                    {
+                        return PayPeriodDayClassification.Present(0.5, 1.0, false);
+                    }
+                    return PayPeriodDayClassification.Absent(baseWeight, baseWeight);
+
+                case AttendanceStatusKind.Absent:
+                    return PayPeriodDayClassification.Absent(baseWeight, baseWeight);
+
+                case AttendanceStatusKind.Sunday:
+                case AttendanceStatusKind.Holiday:
+                    return PayPeriodDayClassification.Holiday(portalRecord.Status.Label, false);
+
+                case AttendanceStatusKind.Other:
+                    return portalRecord.InDate is not null
+                        ? PayPeriodDayClassification.Present(baseWeight, baseWeight, false)
+                        : PayPeriodDayClassification.Absent(baseWeight, baseWeight);
+            }
+        }
+
+        if (isToday)
+        {
+            var planned = dayOverride switch
+            {
+                PlannedDayOverride.PlannedFullLeave => baseWeight,
+                PlannedDayOverride.PlannedHalfLeave => Math.Min(baseWeight, 0.5),
+                _ => 0.0
+            };
+            return PayPeriodDayClassification.UpcomingWorkday(baseWeight, planned);
+        }
+
+        return PayPeriodDayClassification.Absent(baseWeight, baseWeight);
+    }
+
+    private static double EarnedUnit(double baseWeight, bool isHalfDayWeekday) =>
+        Math.Abs(baseWeight - 0.5) < 1e-6 ? 0.5 : (isHalfDayWeekday ? 0.5 : 1.0);
+}

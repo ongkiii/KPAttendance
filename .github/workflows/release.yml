@@ -1,4 +1,4 @@
-name: Release macOS, iOS & Android Builds
+name: Release macOS, iOS, Android & Windows Builds
 
 on:
   push:
@@ -18,13 +18,64 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  release:
+  prepare:
     if: github.event_name == 'workflow_dispatch' || !contains(github.event.head_commit.message, '[skip ci]')
-    runs-on: macos-15
+    runs-on: ubuntu-latest
+    outputs:
+      commit_sha: ${{ steps.commit.outputs.commit_sha }}
+      app_version: ${{ steps.meta.outputs.app_version }}
+      release_tag: ${{ steps.meta.outputs.release_tag }}
+      build_number: ${{ steps.meta.outputs.build_number }}
+      macos_zip_name: ${{ steps.meta.outputs.macos_zip_name }}
+      ios_ipa_name: ${{ steps.meta.outputs.ios_ipa_name }}
+      android_apk_name: ${{ steps.meta.outputs.android_apk_name }}
+      windows_setup_name: ${{ steps.meta.outputs.windows_setup_name }}
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
+
+      - name: Resolve version and changelog
+        id: meta
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+        run: python3 scripts/ci/prepare_release.py
+
+      - name: Commit CHANGELOG and VERSION if auto-bumped
+        id: commit
+        run: |
+          if [[ "${{ steps.meta.outputs.needs_changelog_commit }}" == "true" ]]; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add CHANGELOG.md VERSION project.yml
+            if ! git diff --cached --quiet; then
+              git commit -m "chore(release): ${{ steps.meta.outputs.release_tag }} [skip ci]"
+              git pull --rebase origin main || true
+              git push origin main
+            fi
+          fi
+          echo "commit_sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+      - name: Upload generated release notes
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-notes
+          path: build/RELEASE_NOTES.md
+
+  build-apple-android:
+    needs: prepare
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.prepare.outputs.commit_sha }}
+          fetch-depth: 0
+
+      - name: Download prepared release notes
+        uses: actions/download-artifact@v4
+        with:
+          name: release-notes
+          path: build
 
       - name: Select latest Xcode
         run: |
@@ -34,28 +85,29 @@ jobs:
           xcodebuild -version
           xcrun --sdk iphoneos --show-sdk-path
 
-      - name: Run shared core unit tests
+      - name: Run shared Swift core unit tests
         run: swift test
 
-      - name: Resolve version and changelog
-        env:
-          INPUT_VERSION: ${{ inputs.version }}
-        run: python3 scripts/ci/prepare_release.py
-
       - name: Build macOS app bundle and zip
+        env:
+          APP_VERSION: ${{ needs.prepare.outputs.app_version }}
+          BUILD_NUMBER: ${{ needs.prepare.outputs.build_number }}
         run: |
           chmod +x scripts/build_app.sh scripts/build_ipa.sh scripts/sync_all.sh
           ./scripts/build_app.sh
-          test -f "build/${MACOS_ZIP_NAME}"
+          test -f "build/${{ needs.prepare.outputs.macos_zip_name }}"
 
       - name: Install XcodeGen and build unsigned iOS IPA
+        env:
+          APP_VERSION: ${{ needs.prepare.outputs.app_version }}
+          BUILD_NUMBER: ${{ needs.prepare.outputs.build_number }}
         run: |
           brew install xcodegen
           xcodegen generate --spec project.yml
           ./scripts/build_ipa.sh
-          test -f "build/${IOS_IPA_NAME}"
+          test -f "build/${{ needs.prepare.outputs.ios_ipa_name }}"
 
-      - name: Set up Java & Android SDK and build Android APK
+      - name: Set up Java 17
         uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -63,6 +115,8 @@ jobs:
 
       - name: Configure Android SDK and build release APK
         env:
+          APP_VERSION: ${{ needs.prepare.outputs.app_version }}
+          BUILD_NUMBER: ${{ needs.prepare.outputs.build_number }}
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
@@ -76,31 +130,110 @@ jobs:
             export ANDROID_KEYSTORE_PATH="$RUNNER_TEMP/kp-release.jks"
           fi
           ./scripts/build_apk.sh
-          test -f "build/${ANDROID_APK_NAME}"
+          test -f "build/${{ needs.prepare.outputs.android_apk_name }}"
 
-      - name: Compute checksums and Feather repo feed
+      - name: Generate Feather repository feed
         env:
           GH_TOKEN: ${{ github.token }}
-        run: |
-          (cd build && shasum -a 256 "${MACOS_ZIP_NAME}" "${IOS_IPA_NAME}" "${ANDROID_APK_NAME}" > SHA256SUMS.txt)
-          python3 scripts/ci/build_feather_source.py
+          APP_VERSION: ${{ needs.prepare.outputs.app_version }}
+          RELEASE_TAG: ${{ needs.prepare.outputs.release_tag }}
+          IOS_IPA_NAME: ${{ needs.prepare.outputs.ios_ipa_name }}
+        run: python3 scripts/ci/build_feather_source.py
 
-      - name: Commit CHANGELOG and VERSION if auto-bumped
-        run: |
-          if [[ "$NEEDS_CHANGELOG_COMMIT" == "true" ]]; then
-            git config user.name "github-actions[bot]"
-            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-            git add CHANGELOG.md VERSION project.yml
-            if ! git diff --cached --quiet; then
-              git commit -m "chore(release): ${RELEASE_TAG} [skip ci]"
-              git pull --rebase origin main || true
-              git push origin main
-            fi
-          fi
+      - name: Upload macOS, iOS & Android distribution assets
+        uses: actions/upload-artifact@v4
+        with:
+          name: dist-apple-android
+          path: |
+            build/${{ needs.prepare.outputs.macos_zip_name }}
+            build/${{ needs.prepare.outputs.ios_ipa_name }}
+            build/${{ needs.prepare.outputs.android_apk_name }}
+            build/feather-source.json
 
-      - name: Tag and publish GitHub Release
+  build-windows:
+    needs: prepare
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.prepare.outputs.commit_sha }}
+          fetch-depth: 0
+
+      - name: Set up .NET 8 SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "8.0.x"
+
+      - name: Ensure Inno Setup Compiler is installed
+        shell: pwsh
+        run: |
+          if (-not (Get-Command iscc -ErrorAction SilentlyContinue) -and -not (Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe")) {
+            choco install innosetup --no-progress -y
+          }
+
+      - name: Test, publish WPF app & build Inno Setup installer
+        shell: pwsh
+        env:
+          APP_VERSION: ${{ needs.prepare.outputs.app_version }}
+          BUILD_NUMBER: ${{ needs.prepare.outputs.build_number }}
+        run: |
+          & .\scripts\build_windows.ps1
+          $expected = "build\${{ needs.prepare.outputs.windows_setup_name }}"
+          if (-not (Test-Path $expected)) {
+            throw "Missing expected installer: $expected"
+          }
+
+      - name: Upload Windows installer distribution asset
+        uses: actions/upload-artifact@v4
+        with:
+          name: dist-windows
+          path: build/${{ needs.prepare.outputs.windows_setup_name }}
+
+  publish:
+    needs: [prepare, build-apple-android, build-windows]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.prepare.outputs.commit_sha }}
+          fetch-depth: 0
+
+      - name: Download release notes
+        uses: actions/download-artifact@v4
+        with:
+          name: release-notes
+          path: build
+
+      - name: Download macOS, iOS & Android assets
+        uses: actions/download-artifact@v4
+        with:
+          name: dist-apple-android
+          path: build
+
+      - name: Download Windows installer
+        uses: actions/download-artifact@v4
+        with:
+          name: dist-windows
+          path: build
+
+      - name: Compute unified SHA-256 checksums
+        env:
+          MACOS_ZIP_NAME: ${{ needs.prepare.outputs.macos_zip_name }}
+          IOS_IPA_NAME: ${{ needs.prepare.outputs.ios_ipa_name }}
+          ANDROID_APK_NAME: ${{ needs.prepare.outputs.android_apk_name }}
+          WINDOWS_SETUP_NAME: ${{ needs.prepare.outputs.windows_setup_name }}
+        run: |
+          (cd build && sha256sum "$MACOS_ZIP_NAME" "$IOS_IPA_NAME" "$ANDROID_APK_NAME" "$WINDOWS_SETUP_NAME" > SHA256SUMS.txt)
+          cat build/SHA256SUMS.txt
+
+      - name: Tag and publish unified GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ needs.prepare.outputs.release_tag }}
+          MACOS_ZIP_NAME: ${{ needs.prepare.outputs.macos_zip_name }}
+          IOS_IPA_NAME: ${{ needs.prepare.outputs.ios_ipa_name }}
+          ANDROID_APK_NAME: ${{ needs.prepare.outputs.android_apk_name }}
+          WINDOWS_SETUP_NAME: ${{ needs.prepare.outputs.windows_setup_name }}
         run: |
           if ! git rev-parse "$RELEASE_TAG" >/dev/null 2>&1; then
             git tag -a "$RELEASE_TAG" -m "Release $RELEASE_TAG"
@@ -115,6 +248,7 @@ jobs:
               "build/${MACOS_ZIP_NAME}#${MACOS_ZIP_NAME} (macOS 14+)" \
               "build/${IOS_IPA_NAME}#${IOS_IPA_NAME} (iOS 17+ Unsigned / Feather)" \
               "build/${ANDROID_APK_NAME}#${ANDROID_APK_NAME} (Android 8.0+ APK)" \
+              "build/${WINDOWS_SETUP_NAME}#${WINDOWS_SETUP_NAME} (Windows 10/11 Setup)" \
               "build/feather-source.json#feather-source.json" \
               "build/SHA256SUMS.txt#SHA256SUMS.txt" \
               --clobber
@@ -123,6 +257,7 @@ jobs:
               "build/${MACOS_ZIP_NAME}#${MACOS_ZIP_NAME} (macOS 14+)" \
               "build/${IOS_IPA_NAME}#${IOS_IPA_NAME} (iOS 17+ Unsigned / Feather)" \
               "build/${ANDROID_APK_NAME}#${ANDROID_APK_NAME} (Android 8.0+ APK)" \
+              "build/${WINDOWS_SETUP_NAME}#${WINDOWS_SETUP_NAME} (Windows 10/11 Setup)" \
               "build/feather-source.json#feather-source.json" \
               "build/SHA256SUMS.txt#SHA256SUMS.txt" \
               --title "KP Attendance $RELEASE_TAG" \
@@ -132,6 +267,7 @@ jobs:
       - name: Update feather-repo branch
         env:
           GITHUB_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ needs.prepare.outputs.release_tag }}
         run: |
           TMP_FEATHER=$(mktemp -d)
           cp build/feather-source.json "$TMP_FEATHER/feather-source.json"
@@ -145,13 +281,14 @@ jobs:
             git push --force "https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" HEAD:feather-repo
           )
 
-      - name: Upload workflow artifacts
+      - name: Upload combined workflow artifacts
         uses: actions/upload-artifact@v4
         with:
           name: KPAttendance-release-artifacts
           path: |
-            build/KPAttendance-*-macOS.zip
-            build/KPAttendance-*-unsigned.ipa
-            build/KPAttendance-*.apk
+            build/${{ needs.prepare.outputs.macos_zip_name }}
+            build/${{ needs.prepare.outputs.ios_ipa_name }}
+            build/${{ needs.prepare.outputs.android_apk_name }}
+            build/${{ needs.prepare.outputs.windows_setup_name }}
             build/feather-source.json
             build/SHA256SUMS.txt

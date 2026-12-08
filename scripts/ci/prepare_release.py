@@ -82,6 +82,7 @@ def main() -> int:
     mac_zip_name = f"KPAttendance-{tag_name}-macOS.zip"
     ios_ipa_name = f"KPAttendance-{tag_name}-unsigned.ipa"
     android_apk_name = f"KPAttendance-{tag_name}.apk"
+    windows_setup_name = f"KPAttendance-{tag_name}-Windows-Setup.exe"
 
     existing_changelog = changelog_file.read_text() if changelog_file.exists() else "# Changelog\n\n"
     section_body = extract_changelog_section(existing_changelog, target_version)
@@ -92,7 +93,7 @@ def main() -> int:
     if section_body is None:
         commits = collect_commits_since(latest_tag)
         if not commits:
-            commits = ["Synchronized macOS, iOS & Android release build"]
+            commits = ["Synchronized macOS, iOS, Android & Windows release build"]
         bullet_lines = "\n".join(f"- {c}" for c in commits)
         section_body = f"### Changes\n{bullet_lines}"
         new_entry = f"## [{tag_name}] - {today_iso}\n\n{section_body}\n"
@@ -150,6 +151,7 @@ def main() -> int:
         f"- **iOS (`{ios_ipa_name}`):** Sideload with **Feather** (iOS 17+), or subscribe once to the "
         "[Feather Repo JSON](https://raw.githubusercontent.com/ongkiii/KPAttendance/feather-repo/feather-source.json).\n"
         f"- **Android (`{android_apk_name}`):** Install directly on Android 8.0+ (includes home screen widget, live shift progress notification & ESPro backup).\n"
+        f"- **Windows (`{windows_setup_name}`):** Run the Windows 10/11 (x64) installer (includes System Tray live timer, floating desktop widget, Edge WebView2 ESPro backup & DPAPI security).\n"
         f"{compare_note}"
     )
 
@@ -164,7 +166,20 @@ def main() -> int:
             fh.write(f"MACOS_ZIP_NAME={mac_zip_name}\n")
             fh.write(f"IOS_IPA_NAME={ios_ipa_name}\n")
             fh.write(f"ANDROID_APK_NAME={android_apk_name}\n")
+            fh.write(f"WINDOWS_SETUP_NAME={windows_setup_name}\n")
             fh.write(f"NEEDS_CHANGELOG_COMMIT={'true' if needs_commit else 'false'}\n")
+
+    out_path = os.environ.get("GITHUB_OUTPUT")
+    if out_path:
+        with open(out_path, "a", encoding="utf-8") as fh:
+            fh.write(f"app_version={target_version}\n")
+            fh.write(f"release_tag={tag_name}\n")
+            fh.write(f"build_number={build_number}\n")
+            fh.write(f"macos_zip_name={mac_zip_name}\n")
+            fh.write(f"ios_ipa_name={ios_ipa_name}\n")
+            fh.write(f"android_apk_name={android_apk_name}\n")
+            fh.write(f"windows_setup_name={windows_setup_name}\n")
+            fh.write(f"needs_changelog_commit={'true' if needs_commit else 'false'}\n")
 
     print(f"Resolved release: {tag_name} (build {build_number}), commit_needed={needs_commit}")
     return 0

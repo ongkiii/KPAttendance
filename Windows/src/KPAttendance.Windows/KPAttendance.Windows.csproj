@@ -1,0 +1,45 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net8.0-windows10.0.19041.0</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <UseWindowsForms>true</UseWindowsForms>
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <LangVersion>12</LangVersion>
+    <AssemblyName>KPAttendance</AssemblyName>
+    <RootNamespace>KPAttendance.Windows</RootNamespace>
+    <ApplicationIcon>Assets\app.ico</ApplicationIcon>
+    <StartupObject>KPAttendance.Windows.Program</StartupObject>
+    <KpVersion Condition="'$(KpVersion)' == ''">1.1.11</KpVersion>
+    <KpBuildNumber Condition="'$(KpBuildNumber)' == ''">1</KpBuildNumber>
+    <Version>$(KpVersion)</Version>
+    <AssemblyVersion>$(KpVersion).0</AssemblyVersion>
+    <FileVersion>$(KpVersion).$(KpBuildNumber)</FileVersion>
+    <InformationalVersion>$(KpVersion)+build.$(KpBuildNumber)</InformationalVersion>
+    <Company>KP Attendance</Company>
+    <Product>KP Attendance</Product>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\KPAttendance.Core\KPAttendance.Core.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.3124.44" />
+    <PackageReference Include="Microsoft.Toolkit.Uwp.Notifications" Version="7.1.3" />
+    <PackageReference Include="System.Security.Cryptography.ProtectedData" Version="8.0.0" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Resource Include="Assets\app.ico" />
+    <Resource Include="Assets\app-icon.png" />
+    <Content Include="Assets\app-icon.png">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </Content>
+    <Content Include="Assets\app.ico">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </Content>
+  </ItemGroup>
+</Project>

@@ -1,0 +1,222 @@
+<Window x:Class="KPAttendance.Windows.Views.DesktopWidgetWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        WindowStyle="None"
+        AllowsTransparency="True"
+        Background="Transparent"
+        ShowInTaskbar="False"
+        ResizeMode="NoResize"
+        Width="362"
+        Height="154"
+        PreviewMouseLeftButtonDown="OnRootPreviewMouseLeftButtonDown">
+    <Window.ContextMenu>
+        <ContextMenu>
+            <MenuItem Header="Open Dashboard" Click="OnOpenDashboardClick" />
+            <MenuItem Header="Sync Now" Click="OnSyncClick" Visibility="{Binding HasSavedCredentials, Converter={StaticResource BoolToVis}}" />
+            <Separator />
+            <MenuItem Header="Compact Size" IsCheckable="True" IsChecked="{Binding IsWidgetCompact, Mode=OneWay}" Click="OnSelectCompactClick" />
+            <MenuItem Header="Standard Size" IsCheckable="True" IsChecked="{Binding IsWidgetStandard, Mode=OneWay}" Click="OnSelectStandardClick" />
+            <Separator />
+            <MenuItem Header="Pin to Desktop" IsCheckable="True" IsChecked="{Binding IsWidgetDesktopLayer, Mode=OneWay}" Click="OnSelectDesktopLayerClick" />
+            <MenuItem Header="Float Above Windows" IsCheckable="True" IsChecked="{Binding IsWidgetFloatingLayer, Mode=OneWay}" Click="OnSelectFloatingLayerClick" />
+            <MenuItem Header="Reset Position" Click="OnResetPositionClick" />
+            <Separator />
+            <MenuItem Header="Hide Desktop Widget" Click="OnHideWidgetClick" />
+        </ContextMenu>
+    </Window.ContextMenu>
+
+    <Border x:Name="CardBorder"
+            CornerRadius="20"
+            Background="#EB161C26"
+            BorderBrush="#2EFFFFFF"
+            BorderThickness="1"
+            Padding="14"
+            Margin="4"
+            MouseEnter="OnCardMouseEnter"
+            MouseLeave="OnCardMouseLeave">
+        <Border.Effect>
+            <DropShadowEffect BlurRadius="14" ShadowDepth="3" Opacity="0.35" Color="#000000" />
+        </Border.Effect>
+
+        <Grid>
+            <!-- Standard (Medium) Widget -->
+            <Grid Visibility="{Binding IsWidgetStandard, Converter={StaticResource BoolToVis}}">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="114" />
+                </Grid.ColumnDefinitions>
+
+                <DockPanel Grid.Column="0" Margin="0,0,10,0">
+                    <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" VerticalAlignment="Center">
+                        <Ellipse Width="7" Height="7" Fill="{Binding TodayTintBrush}" Margin="0,0,6,0" />
+                        <TextBlock Text="{Binding WidgetTodayTitle}"
+                                   Foreground="#B0B9C9"
+                                   FontSize="11"
+                                   FontWeight="SemiBold"
+                                   TextTrimming="CharacterEllipsis" />
+                        <Border Visibility="{Binding WinterTimingsEnabled, Converter={StaticResource BoolToVis}}"
+                                Background="#2622D3EE"
+                                CornerRadius="999"
+                                Padding="6,1.5"
+                                Margin="6,0,0,0">
+                            <TextBlock Text="❄ +1h" Foreground="#67E8F9" FontSize="9.5" FontWeight="Bold" />
+                        </Border>
+                        <Border Visibility="{Binding IsUsingFallbackData, Converter={StaticResource BoolToVis}}"
+                                Background="#263B82F6"
+                                CornerRadius="999"
+                                Padding="6,1.5"
+                                Margin="5,0,0,0">
+                            <TextBlock Text="ESPro" Foreground="#93C5FD" FontSize="9" FontWeight="Bold" />
+                        </Border>
+                    </StackPanel>
+
+                    <TextBlock DockPanel.Dock="Bottom"
+                               Text="{Binding WidgetBottomLeftText}"
+                               Foreground="#94A3B8"
+                               FontSize="10.5"
+                               TextTrimming="CharacterEllipsis" />
+
+                    <StackPanel VerticalAlignment="Center">
+                        <TextBlock Text="{Binding WidgetTimerText}"
+                                   Foreground="#FFFFFF"
+                                   FontSize="24"
+                                   FontWeight="Bold" />
+                        <ProgressBar Value="{Binding TodayProgress, Mode=OneWay}"
+                                     Maximum="1"
+                                     Height="5"
+                                     Margin="0,7,0,0"
+                                     Background="#22FFFFFF"
+                                     Foreground="{Binding TodayTintBrush}"
+                                     BorderThickness="0"
+                                     Visibility="{Binding HasTodayRecord, Converter={StaticResource BoolToVis}}" />
+                    </StackPanel>
+                </DockPanel>
+
+                <Border Grid.Column="1" Width="1" Background="#1EFFFFFF" Margin="0,2,12,2" />
+
+                <DockPanel Grid.Column="2">
+                    <TextBlock DockPanel.Dock="Top"
+                               Text="85% CYCLE"
+                               Foreground="#94A3B8"
+                               FontSize="10"
+                               FontWeight="Bold" />
+                    <TextBlock DockPanel.Dock="Bottom"
+                               Text="{Binding PayPeriodTitle}"
+                               Foreground="#64748B"
+                               FontSize="9.5"
+                               TextTrimming="CharacterEllipsis" />
+
+                    <StackPanel VerticalAlignment="Center">
+                        <TextBlock Text="{Binding WidgetCyclePctText}"
+                                   Foreground="{Binding WidgetCyclePctBrush}"
+                                   FontSize="22"
+                                   FontWeight="Bold" />
+                        <TextBlock Text="{Binding WidgetLeaveBudgetText}"
+                                   Foreground="{Binding WidgetLeaveBudgetBrush}"
+                                   FontSize="10.5"
+                                   FontWeight="SemiBold"
+                                   Margin="0,2,0,0" />
+                    </StackPanel>
+                </DockPanel>
+            </Grid>
+
+            <!-- Compact Widget -->
+            <DockPanel Visibility="{Binding IsWidgetCompact, Converter={StaticResource BoolToVis}}">
+                <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" VerticalAlignment="Center">
+                    <Ellipse Width="7" Height="7" Fill="{Binding TodayTintBrush}" Margin="0,0,5,0" />
+                    <TextBlock Text="{Binding WidgetTodayTitle}"
+                               Foreground="#B0B9C9"
+                               FontSize="11"
+                               FontWeight="SemiBold" />
+                    <TextBlock Text=" ❄"
+                               Foreground="#67E8F9"
+                               FontSize="11"
+                               Visibility="{Binding WinterTimingsEnabled, Converter={StaticResource BoolToVis}}" />
+                </StackPanel>
+
+                <DockPanel DockPanel.Dock="Bottom" LastChildFill="True">
+                    <Border DockPanel.Dock="Right"
+                            Background="{Binding WidgetCyclePctBgBrush}"
+                            CornerRadius="999"
+                            Padding="6,1.5">
+                        <TextBlock Text="{Binding WidgetCyclePctText}"
+                                   Foreground="{Binding WidgetCyclePctBrush}"
+                                   FontSize="10"
+                                   FontWeight="Bold" />
+                    </Border>
+                    <TextBlock Text="{Binding WidgetBottomLeftText}"
+                               Foreground="#94A3B8"
+                               FontSize="10"
+                               VerticalAlignment="Center"
+                               TextTrimming="CharacterEllipsis"
+                               Margin="0,0,6,0" />
+                </DockPanel>
+
+                <StackPanel VerticalAlignment="Center">
+                    <TextBlock Text="{Binding WidgetTimerText}"
+                               Foreground="#FFFFFF"
+                               FontSize="23"
+                               FontWeight="Bold" />
+                    <ProgressBar Value="{Binding TodayProgress, Mode=OneWay}"
+                                 Maximum="1"
+                                 Height="5"
+                                 Margin="0,6,0,0"
+                                 Background="#22FFFFFF"
+                                 Foreground="{Binding TodayTintBrush}"
+                                 BorderThickness="0"
+                                 Visibility="{Binding HasTodayRecord, Converter={StaticResource BoolToVis}}" />
+                </StackPanel>
+            </DockPanel>
+
+            <!-- Hover Toolbar -->
+            <StackPanel x:Name="HoverToolbar"
+                        Orientation="Horizontal"
+                        HorizontalAlignment="Right"
+                        VerticalAlignment="Top"
+                        Visibility="Collapsed">
+                <Button Content="↻"
+                        Width="22"
+                        Height="22"
+                        Margin="0,0,4,0"
+                        ToolTip="Sync KnowledgePro"
+                        Click="OnSyncClick"
+                        Background="#CC2A3342"
+                        Foreground="White"
+                        BorderThickness="0"
+                        FontSize="11"
+                        FontWeight="Bold"
+                        Visibility="{Binding HasSavedCredentials, Converter={StaticResource BoolToVis}}" />
+                <Button Content="⤢"
+                        Width="22"
+                        Height="22"
+                        Margin="0,0,4,0"
+                        ToolTip="Toggle Compact / Standard"
+                        Click="OnToggleSizeClick"
+                        Background="#CC2A3342"
+                        Foreground="White"
+                        BorderThickness="0"
+                        FontSize="11" />
+                <Button Content="◫"
+                        Width="22"
+                        Height="22"
+                        Margin="0,0,4,0"
+                        ToolTip="Open Dashboard"
+                        Click="OnOpenDashboardClick"
+                        Background="#CC2A3342"
+                        Foreground="White"
+                        BorderThickness="0"
+                        FontSize="11" />
+                <Button Content="✕"
+                        Width="22"
+                        Height="22"
+                        ToolTip="Hide Widget"
+                        Click="OnHideWidgetClick"
+                        Background="#CC2A3342"
+                        Foreground="White"
+                        BorderThickness="0"
+                        FontSize="10" />
+            </StackPanel>
+        </Grid>
+    </Border>
+</Window>

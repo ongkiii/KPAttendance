@@ -495,6 +495,11 @@ struct KPAttendanceCoreTests {
               "name": "KPAttendance-v1.1.9-unsigned.ipa",
               "size": 880123,
               "browser_download_url": "https://github.com/ongkiii/KPAttendance/releases/download/v1.1.9/KPAttendance-v1.1.9-unsigned.ipa"
+            },
+            {
+              "name": "KPAttendance-v1.1.9-Windows-Setup.exe",
+              "size": 45000000,
+              "browser_download_url": "https://github.com/ongkiii/KPAttendance/releases/download/v1.1.9/KPAttendance-v1.1.9-Windows-Setup.exe"
             }
           ]
         }
@@ -503,6 +508,7 @@ struct KPAttendanceCoreTests {
         #expect(decoded.tagName == "v1.1.9")
         #expect(decoded.macDownloadURL?.lastPathComponent == "KPAttendance-v1.1.9-macOS.zip")
         #expect(decoded.ipaDownloadURL?.lastPathComponent == "KPAttendance-v1.1.9-unsigned.ipa")
+        #expect(decoded.windowsDownloadURL?.lastPathComponent == "KPAttendance-v1.1.9-Windows-Setup.exe")
     }
 
     @Test("SharedPunchSnapshot ISO-8601 encoding preserves live punch and pay-period fields for widgets")

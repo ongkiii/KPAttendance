@@ -130,6 +130,13 @@ public struct GitHubReleaseInfo: Codable, Sendable, Equatable {
     public var apkDownloadURL: URL? {
         assets.first(where: { $0.name.lowercased().hasSuffix(".apk") })?.browserDownloadUrl
     }
+
+    public var windowsDownloadURL: URL? {
+        assets.first(where: {
+            let lower = $0.name.lowercased()
+            return lower.contains("windows") && (lower.hasSuffix(".exe") || lower.hasSuffix(".msi"))
+        })?.browserDownloadUrl
+    }
 }
 
 /// Shared release & changelog checker against public GitHub Releases for both macOS and iOS.
