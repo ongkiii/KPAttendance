@@ -3,6 +3,11 @@
 All notable changes to **KP Attendance** (macOS & iOS) are documented here.
 Every push to `main` automatically updates GitHub Releases and builds synchronized artifacts for both platforms (`KPAttendance-v<version>-macOS.zip` and `KPAttendance-v<version>-unsigned.ipa`).
 
+## [v1.1.10] - 2026-12-08
+
+### Fixed
+- **iOS Notification Centre App Icon:** Expanded `iOS/App/Assets.xcassets/AppIcon.appiconset` (via `scripts/generate_icon.swift`) from a single `1024×1024` Light/Dark canvas to explicit multi-size iOS icon slots (`20×20`, `29×29`, `40×40`, `60×60`, `76×76`, `83.5×83.5`, and `1024×1024`) across Light, Dark, and Tinted (`luminosity: tinted`) monochrome appearances so iOS Notification Centre banners render the KP Attendance icon cleanly instead of a blank wireframe grid.
+
 ## [v1.1.9] - 2026-12-07
 
 ### Changed

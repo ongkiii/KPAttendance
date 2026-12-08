@@ -141,6 +141,40 @@ guard !args.isEmpty else {
     fatalError("Usage: generate_icon.swift <iconset_dir> | --ios-appiconset <appiconset_dir>")
 }
 
+private func monochromeTintedPNGData(from pngData: Data, size px: Int) -> Data {
+    guard
+        let provider = CGDataProvider(data: pngData as CFData),
+        let sourceImage = CGImage(
+            pngDataProviderSource: provider,
+            decode: nil,
+            shouldInterpolate: true,
+            intent: .defaultIntent
+        ),
+        let ctx = CGContext(
+            data: nil,
+            width: px,
+            height: px,
+            bitsPerComponent: 8,
+            bytesPerRow: px,
+            space: CGColorSpaceCreateDeviceGray(),
+            bitmapInfo: CGImageAlphaInfo.none.rawValue
+        )
+    else {
+        fatalError("Failed to create grayscale context for tinted icon")
+    }
+    ctx.interpolationQuality = .high
+    ctx.draw(sourceImage, in: CGRect(x: 0, y: 0, width: px, height: px))
+    guard let grayImage = ctx.makeImage() else {
+        fatalError("Failed to create grayscale CGImage")
+    }
+    let rep = NSBitmapImageRep(cgImage: grayImage)
+    rep.size = NSSize(width: px, height: px)
+    guard let data = rep.representation(using: .png, properties: [:]) else {
+        fatalError("Failed to encode tinted PNG")
+    }
+    return data
+}
+
 if args.first == "--ios-appiconset" {
     guard args.count >= 2 else {
         fatalError("Usage: generate_icon.swift --ios-appiconset <appiconset_dir>")
@@ -148,40 +182,77 @@ if args.first == "--ios-appiconset" {
     let outputDir = URL(fileURLWithPath: args[1], isDirectory: true)
     try FileManager.default.createDirectory(at: outputDir, withIntermediateDirectories: true)
 
-    try renderPNGData(size: 1024, variant: .iosLight)
-        .write(to: outputDir.appendingPathComponent("AppIcon.png"))
-    try renderPNGData(size: 1024, variant: .iosDark)
-        .write(to: outputDir.appendingPathComponent("AppIcon-Dark.png"))
-
-    let contentsJSON = """
-    {
-      "images" : [
-        {
-          "filename" : "AppIcon.png",
-          "idiom" : "universal",
-          "platform" : "ios",
-          "size" : "1024x1024"
-        },
-        {
-          "appearances" : [
-            {
-              "appearance" : "luminosity",
-              "value" : "dark"
-            }
-          ],
-          "filename" : "AppIcon-Dark.png",
-          "idiom" : "universal",
-          "platform" : "ios",
-          "size" : "1024x1024"
-        }
-      ],
-      "info" : {
-        "author" : "xcode",
-        "version" : 1
-      }
+    struct IOSSlot {
+        let pointSize: String
+        let scale: String?
+        let pixels: Int
+        let suffix: String
     }
-    """
-    try Data(contentsJSON.utf8).write(to: outputDir.appendingPathComponent("Contents.json"))
+
+    let slots: [IOSSlot] = [
+        IOSSlot(pointSize: "20x20", scale: "2x", pixels: 40, suffix: "-20@2x"),
+        IOSSlot(pointSize: "20x20", scale: "3x", pixels: 60, suffix: "-20@3x"),
+        IOSSlot(pointSize: "29x29", scale: "2x", pixels: 58, suffix: "-29@2x"),
+        IOSSlot(pointSize: "29x29", scale: "3x", pixels: 87, suffix: "-29@3x"),
+        IOSSlot(pointSize: "40x40", scale: "2x", pixels: 80, suffix: "-40@2x"),
+        IOSSlot(pointSize: "40x40", scale: "3x", pixels: 120, suffix: "-40@3x"),
+        IOSSlot(pointSize: "60x60", scale: "2x", pixels: 120, suffix: "-60@2x"),
+        IOSSlot(pointSize: "60x60", scale: "3x", pixels: 180, suffix: "-60@3x"),
+        IOSSlot(pointSize: "76x76", scale: "2x", pixels: 152, suffix: "-76@2x"),
+        IOSSlot(pointSize: "83.5x83.5", scale: "2x", pixels: 167, suffix: "-83.5@2x"),
+        IOSSlot(pointSize: "1024x1024", scale: nil, pixels: 1024, suffix: "")
+    ]
+
+    var images: [[String: Any]] = []
+    for slot in slots {
+        let lightFilename = "AppIcon\(slot.suffix).png"
+        let darkFilename = "AppIcon-Dark\(slot.suffix).png"
+        let tintedFilename = "AppIcon-Tinted\(slot.suffix).png"
+
+        let lightData = renderPNGData(size: slot.pixels, variant: .iosLight)
+        let darkData = renderPNGData(size: slot.pixels, variant: .iosDark)
+        let tintedData = monochromeTintedPNGData(from: darkData, size: slot.pixels)
+
+        try lightData.write(to: outputDir.appendingPathComponent(lightFilename))
+        try darkData.write(to: outputDir.appendingPathComponent(darkFilename))
+        try tintedData.write(to: outputDir.appendingPathComponent(tintedFilename))
+
+        func makeEntry(filename: String, luminosity: String?) -> [String: Any] {
+            var entry: [String: Any] = [
+                "filename": filename,
+                "idiom": "universal",
+                "platform": "ios",
+                "size": slot.pointSize
+            ]
+            if let scale = slot.scale {
+                entry["scale"] = scale
+            }
+            if let luminosity {
+                entry["appearances"] = [
+                    [
+                        "appearance": "luminosity",
+                        "value": luminosity
+                    ]
+                ]
+            }
+            return entry
+        }
+
+        images.append(makeEntry(filename: lightFilename, luminosity: nil))
+        images.append(makeEntry(filename: darkFilename, luminosity: "dark"))
+        images.append(makeEntry(filename: tintedFilename, luminosity: "tinted"))
+    }
+
+    let manifest: [String: Any] = [
+        "images": images,
+        "info": [
+            "author": "xcode",
+            "version": 1
+        ]
+    ]
+    var jsonData = try JSONSerialization.data(withJSONObject: manifest, options: [.prettyPrinted, .sortedKeys])
+    jsonData.append(Data("\n".utf8))
+    try jsonData.write(to: outputDir.appendingPathComponent("Contents.json"))
 } else {
     let outputDir = URL(fileURLWithPath: args[0], isDirectory: true)
     let specs: [(String, Int)] = [
