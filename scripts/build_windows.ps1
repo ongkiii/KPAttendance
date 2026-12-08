@@ -33,7 +33,7 @@ if (Test-Path $PublishDir) {
 
 Write-Host "1/3 Running .NET 8 Windows core unit tests..."
 dotnet test $SolutionPath -c Release --verbosity normal
-if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+if ($LASTEXITCODE -ne 0) { throw "dotnet test failed with exit code $LASTEXITCODE" }
 
 Write-Host "2/3 Publishing KPAttendance WPF app v$AppVersion (build $BuildNumber)..."
 dotnet publish $AppProjPath `
@@ -44,7 +44,7 @@ dotnet publish $AppProjPath `
     -p:KpVersion=$AppVersion `
     -p:KpBuildNumber=$BuildNumber `
     -o $PublishDir
-if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+if ($LASTEXITCODE -ne 0) { throw "dotnet publish failed with exit code $LASTEXITCODE" }
 
 $IsccCmd = Get-Command iscc -ErrorAction SilentlyContinue
 $IsccExe = if ($IsccCmd) { $IsccCmd.Source } else { "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" }
@@ -65,7 +65,7 @@ Write-Host "3/3 Building Inno Setup installer $SetupBaseName.exe..."
     "/DMyOutputDir=$BuildDir" `
     "/DMyOutputBaseFilename=$SetupBaseName" `
     $IssPath
-if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+if ($LASTEXITCODE -ne 0) { throw "ISCC failed with exit code $LASTEXITCODE" }
 
 if (-not (Test-Path $SetupExePath)) {
     throw "Expected installer was not produced at $SetupExePath"
