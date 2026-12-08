@@ -235,6 +235,8 @@ jobs:
           ANDROID_APK_NAME: ${{ needs.prepare.outputs.android_apk_name }}
           WINDOWS_SETUP_NAME: ${{ needs.prepare.outputs.windows_setup_name }}
         run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           if ! git rev-parse "$RELEASE_TAG" >/dev/null 2>&1; then
             git tag -a "$RELEASE_TAG" -m "Release $RELEASE_TAG"
             git push origin "$RELEASE_TAG"
