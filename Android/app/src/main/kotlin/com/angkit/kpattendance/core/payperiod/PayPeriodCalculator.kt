@@ -1,0 +1,433 @@
+package com.angkit.kpattendance.core.payperiod
+
+import com.angkit.kpattendance.core.model.AttendanceDay
+import com.angkit.kpattendance.core.model.AttendanceStatus
+import com.angkit.kpattendance.core.util.IstTime
+import kotlinx.serialization.Serializable
+import java.time.DayOfWeek
+import java.time.LocalDate
+import java.time.YearMonth
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+import kotlin.math.floor
+
+@Serializable
+data class PayPeriodIdentifier(
+    val endYear: Int,
+    val endMonth: Int // 1..12
+) {
+    val startYearMonth: Pair<Int, Int>
+        get() {
+            val prev = YearMonth.of(endYear, endMonth).minusMonths(1)
+            return prev.year to prev.monthValue
+        }
+
+    val startLocalDate: LocalDate
+        get() {
+            val (sy, sm) = startYearMonth
+            return LocalDate.of(sy, sm, 28)
+        }
+
+    val endLocalDate: LocalDate
+        get() = LocalDate.of(endYear, endMonth, 27)
+
+    val startMillis: Long
+        get() = IstTime.startOfDayMillis(startLocalDate)
+
+    val endMillis: Long
+        get() = IstTime.startOfDayMillis(endLocalDate)
+
+    fun stepped(deltaMonths: Int): PayPeriodIdentifier {
+        val moved = YearMonth.of(endYear, endMonth).plusMonths(deltaMonths.toLong())
+        return PayPeriodIdentifier(endYear = moved.year, endMonth = moved.monthValue)
+    }
+
+    val displayTitle: String
+        get() {
+            val sFmt = DateTimeFormatter.ofPattern("d MMM", Locale.US)
+            val eFmt = DateTimeFormatter.ofPattern("d MMM yyyy", Locale.US)
+            return "${sFmt.format(startLocalDate)} – ${eFmt.format(endLocalDate)}"
+        }
+
+    companion object {
+        fun current(nowMillis: Long = IstTime.nowMillis()): PayPeriodIdentifier {
+            val ld = IstTime.localDate(nowMillis)
+            return if (ld.dayOfMonth >= 28) {
+                val next = YearMonth.of(ld.year, ld.monthValue).plusMonths(1)
+                PayPeriodIdentifier(endYear = next.year, endMonth = next.monthValue)
+            } else {
+                PayPeriodIdentifier(endYear = ld.year, endMonth = ld.monthValue)
+            }
+        }
+    }
+}
+
+@Serializable
+enum class PlannedDayOverride {
+    NONE,
+    PLANNED_FULL_LEAVE,
+    PLANNED_HALF_LEAVE,
+    FORCE_WORKING_THIRD_SATURDAY
+}
+
+sealed interface PayPeriodDayClassification {
+    val isExcluded: Boolean
+
+    data object Sunday : PayPeriodDayClassification {
+        override val isExcluded: Boolean = true
+    }
+
+    data class Holiday(val name: String, val isGuaranteed: Boolean) : PayPeriodDayClassification {
+        override val isExcluded: Boolean = true
+    }
+
+    data object ThirdSaturdayOff : PayPeriodDayClassification {
+        override val isExcluded: Boolean = true
+    }
+
+    data class Present(
+        val earnedWeight: Double,
+        val fullWeight: Double,
+        val isLiveToday: Boolean
+    ) : PayPeriodDayClassification {
+        override val isExcluded: Boolean = false
+    }
+
+    data class Absent(
+        val missedWeight: Double,
+        val fullWeight: Double
+    ) : PayPeriodDayClassification {
+        override val isExcluded: Boolean = false
+    }
+
+    data class UpcomingWorkday(
+        val weight: Double,
+        val plannedLeave: Double
+    ) : PayPeriodDayClassification {
+        override val isExcluded: Boolean = false
+    }
+}
+
+data class PayPeriodDaySummary(
+    val dateString: String,
+    val dateMillis: Long,
+    val isSaturday: Boolean,
+    val isThirdSaturday: Boolean,
+    val isFuture: Boolean,
+    val isToday: Boolean,
+    val portalRecord: AttendanceDay?,
+    val classification: PayPeriodDayClassification
+) {
+    val scheduledWeight: Double
+        get() = when (classification) {
+            PayPeriodDayClassification.Sunday,
+            is PayPeriodDayClassification.Holiday,
+            PayPeriodDayClassification.ThirdSaturdayOff -> 0.0
+            is PayPeriodDayClassification.Present -> classification.fullWeight
+            is PayPeriodDayClassification.Absent -> classification.fullWeight
+            is PayPeriodDayClassification.UpcomingWorkday -> classification.weight
+        }
+
+    val earnedSoFarWeight: Double
+        get() = when (classification) {
+            is PayPeriodDayClassification.Present -> classification.earnedWeight
+            else -> 0.0
+        }
+
+    val projectedEarnedWeight: Double
+        get() = when (classification) {
+            is PayPeriodDayClassification.Present -> classification.earnedWeight
+            is PayPeriodDayClassification.UpcomingWorkday ->
+                maxOf(0.0, classification.weight - classification.plannedLeave)
+            else -> 0.0
+        }
+}
+
+data class PayPeriodEvaluation(
+    val period: PayPeriodIdentifier,
+    val targetPercentage: Double, // e.g. 0.85
+    val days: List<PayPeriodDaySummary>,
+    val totalScheduledWeight: Double,
+    val elapsedScheduledWeight: Double,
+    val upcomingScheduledWeight: Double,
+    val earnedSoFarWeight: Double,
+    val absenceUsedSoFarWeight: Double,
+    val plannedFutureLeaveWeight: Double,
+    val projectedEarnedWeight: Double,
+    val requiredTotalEarnedWeight: Double,
+    val maxTotalAbsenceWeight: Double,
+    val remainingLeaveBudgetWeight: Double,
+    val currentPercentage: Double?,
+    val projectedPercentage: Double?,
+    val excludedSundays: Int,
+    val excludedHolidays: Int,
+    val excludedThirdSaturdays: Int
+) {
+    val maxRemainingFullWeekdays: Int
+        get() = floor(remainingLeaveBudgetWeight + 1e-9).toInt()
+
+    val maxRemainingHalfDays: Int
+        get() = floor((remainingLeaveBudgetWeight / 0.5) + 1e-9).toInt()
+
+    val isProjectedSafe: Boolean
+        get() = projectedPercentage == null || (projectedPercentage + 1e-6 >= targetPercentage * 100.0)
+}
+
+object PayPeriodCalculator {
+    fun evaluate(
+        period: PayPeriodIdentifier,
+        recordsByDate: Map<String, AttendanceDay>,
+        holidaysByDate: Map<String, HolidayEntry>,
+        overridesByDate: Map<String, PlannedDayOverride>,
+        thirdSatOverrides: Map<String, Boolean> = emptyMap(),
+        halfDayDates: Set<String> = emptySet(),
+        targetPercentage: Double = 0.85,
+        referenceNowMillis: Long = IstTime.nowMillis()
+    ): PayPeriodEvaluation {
+        val todayDate = IstTime.localDate(referenceNowMillis)
+        val start = period.startLocalDate
+        val end = period.endLocalDate
+
+        val summaries = mutableListOf<PayPeriodDaySummary>()
+        var cursor = start
+        while (!cursor.isAfter(end)) {
+            val dayMillis = IstTime.startOfDayMillis(cursor)
+            val dateStr = IstTime.formatDdMmYyyy(dayMillis)
+            val dow = cursor.dayOfWeek
+            val dom = cursor.dayOfMonth
+            val isSunday = dow == DayOfWeek.SUNDAY
+            val isSaturday = dow == DayOfWeek.SATURDAY
+            val isThirdSaturday = isSaturday && dom in 15..21
+            val baseWeight = if (isSaturday) 0.5 else 1.0
+            val isToday = cursor == todayDate
+            val isFuture = cursor.isAfter(todayDate)
+            val portalRecord = recordsByDate[dateStr]
+            val holiday = holidaysByDate[dateStr]
+            val override = overridesByDate[dateStr] ?: PlannedDayOverride.NONE
+
+            val classification: PayPeriodDayClassification = when {
+                isSunday -> PayPeriodDayClassification.Sunday
+                holiday != null && holiday.isEnabled && holiday.kind == HolidayKind.GAZETTED -> {
+                    if (portalRecord != null &&
+                        (portalRecord.status == AttendanceStatus.Present || portalRecord.status == AttendanceStatus.InProgress)
+                    ) {
+                        val earned = earnedUnit(baseWeight, !isSaturday && dateStr in halfDayDates)
+                        PayPeriodDayClassification.Present(
+                            earnedWeight = earned,
+                            fullWeight = baseWeight,
+                            isLiveToday = portalRecord.status == AttendanceStatus.InProgress
+                        )
+                    } else {
+                        PayPeriodDayClassification.Holiday(name = holiday.name, isGuaranteed = true)
+                    }
+                }
+                portalRecord?.status == AttendanceStatus.Holiday -> {
+                    PayPeriodDayClassification.Holiday(
+                        name = holiday?.name ?: "Portal Holiday",
+                        isGuaranteed = false
+                    )
+                }
+                holiday != null && holiday.isEnabled -> {
+                    if (portalRecord != null &&
+                        (portalRecord.status == AttendanceStatus.Present || portalRecord.status == AttendanceStatus.InProgress)
+                    ) {
+                        val earned = earnedUnit(baseWeight, !isSaturday && dateStr in halfDayDates)
+                        PayPeriodDayClassification.Present(
+                            earnedWeight = earned,
+                            fullWeight = baseWeight,
+                            isLiveToday = portalRecord.status == AttendanceStatus.InProgress
+                        )
+                    } else {
+                        PayPeriodDayClassification.Holiday(name = holiday.name, isGuaranteed = false)
+                    }
+                }
+                isThirdSaturday -> {
+                    val serverWorkedOrMarked = if (portalRecord == null) {
+                        false
+                    } else {
+                        when (portalRecord.status) {
+                            AttendanceStatus.Present,
+                            AttendanceStatus.InProgress,
+                            AttendanceStatus.Partial,
+                            AttendanceStatus.Absent -> true
+                            AttendanceStatus.Sunday,
+                            AttendanceStatus.Holiday,
+                            is AttendanceStatus.Other -> portalRecord.inMillis != null
+                        }
+                    }
+                    val explicitThirdSatWorking = thirdSatOverrides[dateStr]
+                        ?: (if (override == PlannedDayOverride.FORCE_WORKING_THIRD_SATURDAY) true else null)
+                        ?: (if (dateStr in HolidayCatalog.officialWorkingThirdSaturdays) true else null)
+
+                    if (!(serverWorkedOrMarked || explicitThirdSatWorking == true)) {
+                        PayPeriodDayClassification.ThirdSaturdayOff
+                    } else {
+                        classifyWorkday(
+                            baseWeight = baseWeight,
+                            isSaturday = true,
+                            isFuture = isFuture,
+                            isToday = isToday,
+                            portalRecord = portalRecord,
+                            override = override,
+                            isHalfDayWeekday = false
+                        )
+                    }
+                }
+                else -> classifyWorkday(
+                    baseWeight = baseWeight,
+                    isSaturday = isSaturday,
+                    isFuture = isFuture,
+                    isToday = isToday,
+                    portalRecord = portalRecord,
+                    override = override,
+                    isHalfDayWeekday = !isSaturday && dateStr in halfDayDates
+                )
+            }
+
+            summaries += PayPeriodDaySummary(
+                dateString = dateStr,
+                dateMillis = dayMillis,
+                isSaturday = isSaturday,
+                isThirdSaturday = isThirdSaturday,
+                isFuture = isFuture,
+                isToday = isToday,
+                portalRecord = portalRecord,
+                classification = classification
+            )
+            cursor = cursor.plusDays(1)
+        }
+
+        var totalScheduled = 0.0
+        var elapsedScheduled = 0.0
+        var upcomingScheduled = 0.0
+        var earnedSoFar = 0.0
+        var plannedFutureLeave = 0.0
+        var excludedSundays = 0
+        var excludedHolidays = 0
+        var excludedThirdSats = 0
+
+        for (item in summaries) {
+            when (val c = item.classification) {
+                PayPeriodDayClassification.Sunday -> excludedSundays++
+                is PayPeriodDayClassification.Holiday -> excludedHolidays++
+                PayPeriodDayClassification.ThirdSaturdayOff -> excludedThirdSats++
+                is PayPeriodDayClassification.Present -> {
+                    totalScheduled += c.fullWeight
+                    elapsedScheduled += c.fullWeight
+                    earnedSoFar += c.earnedWeight
+                }
+                is PayPeriodDayClassification.Absent -> {
+                    totalScheduled += c.fullWeight
+                    elapsedScheduled += c.fullWeight
+                }
+                is PayPeriodDayClassification.UpcomingWorkday -> {
+                    totalScheduled += c.weight
+                    upcomingScheduled += c.weight
+                    plannedFutureLeave += c.plannedLeave
+                }
+            }
+        }
+
+        val absenceUsedSoFar = maxOf(0.0, elapsedScheduled - earnedSoFar)
+        val requiredEarned = targetPercentage * totalScheduled
+        val maxTotalAbsence = maxOf(0.0, totalScheduled - requiredEarned)
+        val remainingBudget = maxOf(0.0, maxTotalAbsence - absenceUsedSoFar)
+        val projectedEarned = earnedSoFar + maxOf(0.0, upcomingScheduled - plannedFutureLeave)
+
+        val currentPct = if (elapsedScheduled > 0.0) (earnedSoFar / elapsedScheduled) * 100.0 else null
+        val projectedPct = if (totalScheduled > 0.0) (projectedEarned / totalScheduled) * 100.0 else null
+
+        return PayPeriodEvaluation(
+            period = period,
+            targetPercentage = targetPercentage,
+            days = summaries,
+            totalScheduledWeight = totalScheduled,
+            elapsedScheduledWeight = elapsedScheduled,
+            upcomingScheduledWeight = upcomingScheduled,
+            earnedSoFarWeight = earnedSoFar,
+            absenceUsedSoFarWeight = absenceUsedSoFar,
+            plannedFutureLeaveWeight = plannedFutureLeave,
+            projectedEarnedWeight = projectedEarned,
+            requiredTotalEarnedWeight = requiredEarned,
+            maxTotalAbsenceWeight = maxTotalAbsence,
+            remainingLeaveBudgetWeight = remainingBudget,
+            currentPercentage = currentPct,
+            projectedPercentage = projectedPct,
+            excludedSundays = excludedSundays,
+            excludedHolidays = excludedHolidays,
+            excludedThirdSaturdays = excludedThirdSats
+        )
+    }
+
+    private fun classifyWorkday(
+        baseWeight: Double,
+        isSaturday: Boolean,
+        isFuture: Boolean,
+        isToday: Boolean,
+        portalRecord: AttendanceDay?,
+        override: PlannedDayOverride,
+        isHalfDayWeekday: Boolean
+    ): PayPeriodDayClassification {
+        if (isFuture) {
+            val plannedLeave = when (override) {
+                PlannedDayOverride.PLANNED_FULL_LEAVE -> baseWeight
+                PlannedDayOverride.PLANNED_HALF_LEAVE -> minOf(baseWeight, 0.5)
+                PlannedDayOverride.NONE, PlannedDayOverride.FORCE_WORKING_THIRD_SATURDAY -> 0.0
+            }
+            return PayPeriodDayClassification.UpcomingWorkday(weight = baseWeight, plannedLeave = plannedLeave)
+        }
+
+        if (portalRecord != null) {
+            return when (portalRecord.status) {
+                AttendanceStatus.Present, AttendanceStatus.InProgress -> {
+                    val earned = earnedUnit(baseWeight, isHalfDayWeekday)
+                    PayPeriodDayClassification.Present(
+                        earnedWeight = earned,
+                        fullWeight = baseWeight,
+                        isLiveToday = portalRecord.status == AttendanceStatus.InProgress
+                    )
+                }
+                AttendanceStatus.Partial -> {
+                    val worked = portalRecord.workedDurationSeconds()
+                    when {
+                        isSaturday && worked >= 4 * 3600.0 ->
+                            PayPeriodDayClassification.Present(earnedWeight = 0.5, fullWeight = 0.5, isLiveToday = false)
+                        !isSaturday && worked >= 4 * 3600.0 ->
+                            PayPeriodDayClassification.Present(earnedWeight = 0.5, fullWeight = 1.0, isLiveToday = false)
+                        else ->
+                            PayPeriodDayClassification.Absent(missedWeight = baseWeight, fullWeight = baseWeight)
+                    }
+                }
+                AttendanceStatus.Absent ->
+                    PayPeriodDayClassification.Absent(missedWeight = baseWeight, fullWeight = baseWeight)
+                AttendanceStatus.Sunday, AttendanceStatus.Holiday ->
+                    PayPeriodDayClassification.Holiday(name = portalRecord.status.label, isGuaranteed = false)
+                is AttendanceStatus.Other -> {
+                    if (portalRecord.inMillis != null) {
+                        PayPeriodDayClassification.Present(
+                            earnedWeight = baseWeight,
+                            fullWeight = baseWeight,
+                            isLiveToday = false
+                        )
+                    } else {
+                        PayPeriodDayClassification.Absent(missedWeight = baseWeight, fullWeight = baseWeight)
+                    }
+                }
+            }
+        }
+
+        if (isToday) {
+            val plannedLeave = when (override) {
+                PlannedDayOverride.PLANNED_FULL_LEAVE -> baseWeight
+                PlannedDayOverride.PLANNED_HALF_LEAVE -> minOf(baseWeight, 0.5)
+                PlannedDayOverride.NONE, PlannedDayOverride.FORCE_WORKING_THIRD_SATURDAY -> 0.0
+            }
+            return PayPeriodDayClassification.UpcomingWorkday(weight = baseWeight, plannedLeave = plannedLeave)
+        }
+
+        return PayPeriodDayClassification.Absent(missedWeight = baseWeight, fullWeight = baseWeight)
+    }
+
+    private fun earnedUnit(baseWeight: Double, isHalfDayWeekday: Boolean): Double =
+        if (baseWeight == 0.5) 0.5 else if (isHalfDayWeekday) 0.5 else 1.0
+}

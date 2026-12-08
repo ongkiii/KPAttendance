@@ -1,7 +1,7 @@
 <div align="center">
   <img src="assets/icon.png" alt="KP Attendance Icon" width="88" height="88" />
   <h1>KP Attendance</h1>
-  <p><strong>Native macOS &amp; iOS Attendance Tracker for Christ University KnowledgePro</strong></p>
+  <p><strong>Native macOS, iOS &amp; Android Attendance Tracker for Christ University KnowledgePro</strong></p>
 
   <p>
     <a href="https://github.com/ongkiii/KPAttendance/releases/latest">
@@ -12,6 +12,7 @@
     </a>
     <img src="https://img.shields.io/badge/macOS-14%2B-000000?style=flat-square&logo=apple" alt="macOS 14+" />
     <img src="https://img.shields.io/badge/iOS-17%2B%20IPA-29A19C?style=flat-square&logo=apple" alt="iOS 17+" />
+    <img src="https://img.shields.io/badge/Android-8.0%2B%20APK-3DDC84?style=flat-square&logo=android" alt="Android 8.0+" />
   </p>
 
   <p>
@@ -47,6 +48,12 @@
 - **Live Activity & Dynamic Island** live shift timer and 85% cycle status.
 - Local scheduled notifications when minimum daily hours are complete.
 
+### Android App, Glance Widget & Live Shift Notification (`KPAttendance-v<version>.apk`)
+- Native **Kotlin + Jetpack Compose** app ([`Android/`](Android)) sharing exact KnowledgePro & ESPro rules, 85% cycle calculator, log CSV export, and analytics.
+- **Jetpack Glance Home Screen Widget** with live `Chronometer`, target out time, `85% Cycle` badge, and one-tap Sync trigger.
+- **Ongoing Live Shift Notification** + scheduled **Minimum Hours Completed** alerts.
+- Credentials and ESPro session tokens stored encrypted using **Android Keystore (`AES-256-GCM`)**.
+
 ---
 
 ## Downloads & Installation
@@ -73,14 +80,18 @@ All builds are compiled automatically in GitHub Actions and published in **[Rele
 
 > **Feather App Group / Live Activity Note:** Widgets and main app communicate via App Group `group.com.angkit.KPAttendance` (with a safe fallback to standard defaults inside the app if sideload signing strips App Group entitlements).
 
+### Android (`KPAttendance-v<version>.apk`)
+1. Download **`KPAttendance-v<version>.apk`** from [Releases](https://github.com/ongkiii/KPAttendance/releases/latest) directly on your Android 8.0+ phone (or check **Settings → About & Updates** in the app).
+2. Tap the downloaded `.apk` to install (allow **Install unknown apps** for your browser/files app if prompted).
+
 ---
 
 ## Automated Sync & Release Pipeline
 
 Every push to `main` automatically runs [`.github/workflows/release.yml`](.github/workflows/release.yml) on `macos-15`:
 1. Runs `swift test` across shared [`KPAttendanceCore`](Sources/KPAttendanceCore).
-2. Stamps the unified version from [`VERSION`](VERSION) (auto-bumping patch version when new commits arrive without a manual bump) into **both** macOS (`Info.plist`) and iOS + Widget Extension (`project.yml` / `Info.plist`).
-3. Builds **both** `KPAttendance-v<version>-macOS.zip` and `KPAttendance-v<version>-unsigned.ipa`.
+2. Stamps the unified version from [`VERSION`](VERSION) (auto-bumping patch version when new commits arrive without a manual bump) into macOS (`Info.plist`), iOS + Widget Extension (`project.yml` / `Info.plist`), and Android (`BuildConfig` / `versionName` / `versionCode`).
+3. Builds **all three** `KPAttendance-v<version>-macOS.zip`, `KPAttendance-v<version>-unsigned.ipa`, and `KPAttendance-v<version>.apk`.
 4. Updates [`CHANGELOG.md`](CHANGELOG.md), publishes a new **GitHub Release** with SHA-256 checksums, and updates the `feather-repo` feed.
 
 To sync both platforms locally from a workstation, run:
@@ -101,8 +112,11 @@ swift test
 
 # Build unsigned iOS IPA (requires full Xcode + iPhoneOS SDK)
 ./scripts/build_ipa.sh
+
+# Run Android unit tests & build release APK (requires Java 17 + Android SDK Platform 36)
+./scripts/build_apk.sh
 ```
 
 ## Privacy & Security
-- Credentials are stored **only** on your device inside Apple **Keychain** (`com.angkit.KPAttendance`).
+- Credentials are stored **only** on your device inside Apple **Keychain** (`com.angkit.KPAttendance`) or **Android Keystore** (`AES-256-GCM`).
 - Network requests communicate directly with the Christ University KnowledgePro portal (plus optional public GitHub Releases checks for app updates). Zero analytics, tracking, or external servers are used.

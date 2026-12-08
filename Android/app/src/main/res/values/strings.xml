@@ -1,0 +1,4 @@
+<resources>
+    <string name="app_name">KP Attendance</string>
+    <string name="widget_description">Live punch timer, target punch-out time, and 85% pay-period status.</string>
+</resources>

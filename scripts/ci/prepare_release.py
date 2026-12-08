@@ -81,6 +81,7 @@ def main() -> int:
     tag_name = f"v{target_version}"
     mac_zip_name = f"KPAttendance-{tag_name}-macOS.zip"
     ios_ipa_name = f"KPAttendance-{tag_name}-unsigned.ipa"
+    android_apk_name = f"KPAttendance-{tag_name}.apk"
 
     existing_changelog = changelog_file.read_text() if changelog_file.exists() else "# Changelog\n\n"
     section_body = extract_changelog_section(existing_changelog, target_version)
@@ -91,7 +92,7 @@ def main() -> int:
     if section_body is None:
         commits = collect_commits_since(latest_tag)
         if not commits:
-            commits = ["Synchronized macOS & iOS release build"]
+            commits = ["Synchronized macOS, iOS & Android release build"]
         bullet_lines = "\n".join(f"- {c}" for c in commits)
         section_body = f"### Changes\n{bullet_lines}"
         new_entry = f"## [{tag_name}] - {today_iso}\n\n{section_body}\n"
@@ -148,6 +149,7 @@ def main() -> int:
         "`xattr -dr com.apple.quarantine \"/Applications/KP Attendance.app\"`.\n"
         f"- **iOS (`{ios_ipa_name}`):** Sideload with **Feather** (iOS 17+), or subscribe once to the "
         "[Feather Repo JSON](https://raw.githubusercontent.com/ongkiii/KPAttendance/feather-repo/feather-source.json).\n"
+        f"- **Android (`{android_apk_name}`):** Install directly on Android 8.0+ (includes home screen widget, live shift progress notification & ESPro backup).\n"
         f"{compare_note}"
     )
 
@@ -161,6 +163,7 @@ def main() -> int:
             fh.write(f"BUILD_NUMBER={build_number}\n")
             fh.write(f"MACOS_ZIP_NAME={mac_zip_name}\n")
             fh.write(f"IOS_IPA_NAME={ios_ipa_name}\n")
+            fh.write(f"ANDROID_APK_NAME={android_apk_name}\n")
             fh.write(f"NEEDS_CHANGELOG_COMMIT={'true' if needs_commit else 'false'}\n")
 
     print(f"Resolved release: {tag_name} (build {build_number}), commit_needed={needs_commit}")

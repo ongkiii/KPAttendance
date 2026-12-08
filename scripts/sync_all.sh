@@ -32,29 +32,29 @@ killall chronod 2>/dev/null || true
 sleep 1
 open -a "/Applications/KP Attendance.app"
 
-echo "3/4 Checking GitHub Release status for latest iOS IPA..."
+echo "3/4 Checking GitHub Release status for latest iOS IPA & Android APK..."
 if command -v gh >/dev/null 2>&1; then
   LATEST_TAG="$(gh release list --repo ongkiii/KPAttendance --limit 1 --json tagName --jq '.[0].tagName' 2>/dev/null || true)"
   if [[ -n "$LATEST_TAG" ]]; then
     TMP_DL="$(mktemp -d)"
-    if gh release download "$LATEST_TAG" --repo ongkiii/KPAttendance --pattern "*.ipa" --dir "$TMP_DL" 2>/dev/null; then
-      IPA_FILE="$(find "$TMP_DL" -maxdepth 1 -name '*.ipa' | head -n 1 || true)"
-      if [[ -n "$IPA_FILE" ]]; then
-        IPA_NAME="$(basename "$IPA_FILE")"
-        mv -f "$IPA_FILE" "$HOME/Downloads/$IPA_NAME"
-        echo "4/4 Downloaded $LATEST_TAG IPA to $HOME/Downloads/$IPA_NAME"
-      fi
+    if gh release download "$LATEST_TAG" --repo ongkiii/KPAttendance --pattern "*.ipa" --pattern "*.apk" --dir "$TMP_DL" 2>/dev/null; then
+      for ASSET_FILE in "$TMP_DL"/*.ipa "$TMP_DL"/*.apk; do
+        [[ -f "$ASSET_FILE" ]] || continue
+        ASSET_NAME="$(basename "$ASSET_FILE")"
+        mv -f "$ASSET_FILE" "$HOME/Downloads/$ASSET_NAME"
+        echo "4/4 Downloaded $LATEST_TAG artifact to $HOME/Downloads/$ASSET_NAME"
+      done
     else
       LATEST_RUN_ID="$(gh run list --repo ongkiii/KPAttendance --workflow release.yml --status success --limit 1 --json databaseId --jq '.[0].databaseId' 2>/dev/null || true)"
       if [[ -n "$LATEST_RUN_ID" ]] && gh run download "$LATEST_RUN_ID" --repo ongkiii/KPAttendance --name KPAttendance-release-artifacts --dir "$TMP_DL"; then
-        IPA_FILE="$(find "$TMP_DL" -maxdepth 2 -name '*.ipa' | head -n 1 || true)"
-        if [[ -n "$IPA_FILE" ]]; then
-          IPA_NAME="$(basename "$IPA_FILE")"
-          mv -f "$IPA_FILE" "$HOME/Downloads/$IPA_NAME"
-          echo "4/4 Downloaded workflow IPA ($LATEST_TAG) to $HOME/Downloads/$IPA_NAME"
-        fi
+        while IFS= read -r ASSET_FILE; do
+          [[ -f "$ASSET_FILE" ]] || continue
+          ASSET_NAME="$(basename "$ASSET_FILE")"
+          mv -f "$ASSET_FILE" "$HOME/Downloads/$ASSET_NAME"
+          echo "4/4 Downloaded workflow artifact ($LATEST_TAG) to $HOME/Downloads/$ASSET_NAME"
+        done < <(find "$TMP_DL" -maxdepth 2 \( -name '*.ipa' -o -name '*.apk' \))
       else
-        echo "Could not download latest IPA automatically; see GitHub Releases."
+        echo "Could not download latest IPA/APK automatically; see GitHub Releases."
       fi
     fi
     rm -rf "$TMP_DL"

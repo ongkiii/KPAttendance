@@ -253,6 +253,25 @@ if args.first == "--ios-appiconset" {
     var jsonData = try JSONSerialization.data(withJSONObject: manifest, options: [.prettyPrinted, .sortedKeys])
     jsonData.append(Data("\n".utf8))
     try jsonData.write(to: outputDir.appendingPathComponent("Contents.json"))
+} else if args.first == "--android-res" {
+    guard args.count >= 2 else {
+        fatalError("Usage: generate_icon.swift --android-res <res_dir>")
+    }
+    let resDir = URL(fileURLWithPath: args[1], isDirectory: true)
+    let densities: [(String, Int)] = [
+        ("mipmap-mdpi", 48),
+        ("mipmap-hdpi", 72),
+        ("mipmap-xhdpi", 96),
+        ("mipmap-xxhdpi", 144),
+        ("mipmap-xxxhdpi", 192)
+    ]
+    for (folder, px) in densities {
+        let dir = resDir.appendingPathComponent(folder, isDirectory: true)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let data = renderPNGData(size: px, variant: .macOS)
+        try data.write(to: dir.appendingPathComponent("ic_launcher.png"))
+        try data.write(to: dir.appendingPathComponent("ic_launcher_round.png"))
+    }
 } else {
     let outputDir = URL(fileURLWithPath: args[0], isDirectory: true)
     let specs: [(String, Int)] = [

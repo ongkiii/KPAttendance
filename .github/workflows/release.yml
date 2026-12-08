@@ -1,4 +1,4 @@
-name: Release macOS & iOS Builds
+name: Release macOS, iOS & Android Builds
 
 on:
   push:
@@ -55,11 +55,34 @@ jobs:
           ./scripts/build_ipa.sh
           test -f "build/${IOS_IPA_NAME}"
 
+      - name: Set up Java & Android SDK and build Android APK
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Configure Android SDK and build release APK
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null 2>&1 || true
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36" "build-tools;36.0.0"
+          chmod +x Android/gradlew scripts/build_apk.sh
+          if [[ -n "${ANDROID_KEYSTORE_BASE64:-}" ]]; then
+            echo "$ANDROID_KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/kp-release.jks"
+            export ANDROID_KEYSTORE_PATH="$RUNNER_TEMP/kp-release.jks"
+          fi
+          ./scripts/build_apk.sh
+          test -f "build/${ANDROID_APK_NAME}"
+
       - name: Compute checksums and Feather repo feed
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          (cd build && shasum -a 256 "${MACOS_ZIP_NAME}" "${IOS_IPA_NAME}" > SHA256SUMS.txt)
+          (cd build && shasum -a 256 "${MACOS_ZIP_NAME}" "${IOS_IPA_NAME}" "${ANDROID_APK_NAME}" > SHA256SUMS.txt)
           python3 scripts/ci/build_feather_source.py
 
       - name: Commit CHANGELOG and VERSION if auto-bumped
@@ -91,6 +114,7 @@ jobs:
             gh release upload "$RELEASE_TAG" \
               "build/${MACOS_ZIP_NAME}#${MACOS_ZIP_NAME} (macOS 14+)" \
               "build/${IOS_IPA_NAME}#${IOS_IPA_NAME} (iOS 17+ Unsigned / Feather)" \
+              "build/${ANDROID_APK_NAME}#${ANDROID_APK_NAME} (Android 8.0+ APK)" \
               "build/feather-source.json#feather-source.json" \
               "build/SHA256SUMS.txt#SHA256SUMS.txt" \
               --clobber
@@ -98,6 +122,7 @@ jobs:
             gh release create "$RELEASE_TAG" \
               "build/${MACOS_ZIP_NAME}#${MACOS_ZIP_NAME} (macOS 14+)" \
               "build/${IOS_IPA_NAME}#${IOS_IPA_NAME} (iOS 17+ Unsigned / Feather)" \
+              "build/${ANDROID_APK_NAME}#${ANDROID_APK_NAME} (Android 8.0+ APK)" \
               "build/feather-source.json#feather-source.json" \
               "build/SHA256SUMS.txt#SHA256SUMS.txt" \
               --title "KP Attendance $RELEASE_TAG" \
@@ -127,5 +152,6 @@ jobs:
           path: |
             build/KPAttendance-*-macOS.zip
             build/KPAttendance-*-unsigned.ipa
+            build/KPAttendance-*.apk
             build/feather-source.json
             build/SHA256SUMS.txt

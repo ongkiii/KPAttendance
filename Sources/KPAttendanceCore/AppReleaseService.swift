@@ -10,7 +10,7 @@ public enum AppMetadata {
     public static let latestReleaseAPIURL = URL(string: "https://api.github.com/repos/ongkiii/KPAttendance/releases/latest")!
     public static let featherSourceURL = URL(string: "https://raw.githubusercontent.com/ongkiii/KPAttendance/feather-repo/feather-source.json")!
     public static let featherInstallURL = URL(string: "feather://source/https://raw.githubusercontent.com/ongkiii/KPAttendance/feather-repo/feather-source.json")!
-    public static let defaultVersion = "1.1.10"
+    public static let defaultVersion = "1.1.11"
 
     public static var currentVersion: String {
         let raw = (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String)?
@@ -125,6 +125,10 @@ public struct GitHubReleaseInfo: Codable, Sendable, Equatable {
 
     public var ipaDownloadURL: URL? {
         assets.first(where: { $0.name.lowercased().hasSuffix(".ipa") })?.browserDownloadUrl
+    }
+
+    public var apkDownloadURL: URL? {
+        assets.first(where: { $0.name.lowercased().hasSuffix(".apk") })?.browserDownloadUrl
     }
 }
 

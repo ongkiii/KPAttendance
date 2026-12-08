@@ -1,0 +1,518 @@
+package com.angkit.kpattendance
+
+import com.angkit.kpattendance.core.model.AttendanceDay
+import com.angkit.kpattendance.core.model.AttendanceStatus
+import com.angkit.kpattendance.core.model.DayScheduleMode
+import com.angkit.kpattendance.core.model.MonthStats
+import com.angkit.kpattendance.core.model.SchedulePolicy
+import com.angkit.kpattendance.core.model.SharedPunchSnapshot
+import com.angkit.kpattendance.core.network.AttendanceHtmlParser
+import com.angkit.kpattendance.core.network.AttendanceParseErrorType
+import com.angkit.kpattendance.core.network.AttendanceParseException
+import com.angkit.kpattendance.core.network.ESProAttendanceParser
+import com.angkit.kpattendance.core.network.ESProException
+import com.angkit.kpattendance.core.network.KnowledgeProClient
+import com.angkit.kpattendance.core.network.KnowledgeProException
+import com.angkit.kpattendance.core.payperiod.HolidayCatalog
+import com.angkit.kpattendance.core.payperiod.PayPeriodCalculator
+import com.angkit.kpattendance.core.payperiod.PayPeriodIdentifier
+import com.angkit.kpattendance.core.update.AppVersionUtils
+import com.angkit.kpattendance.core.update.GitHubReleaseInfo
+import com.angkit.kpattendance.core.util.IstTime
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.time.LocalDateTime
+import kotlin.math.abs
+
+class KPAttendanceCoreTests {
+
+    private val lenientJson = Json { ignoreUnknownKeys = true }
+
+    private fun makeIstMillis(
+        year: Int,
+        month: Int,
+        day: Int,
+        hour: Int = 0,
+        minute: Int = 0,
+        second: Int = 0
+    ): Long = LocalDateTime.of(year, month, day, hour, minute, second)
+        .atZone(IstTime.zoneId)
+        .toInstant()
+        .toEpochMilli()
+
+    @Test
+    fun schedulePolicyWeekdaySaturdaySunday() {
+        val policy = SchedulePolicy.DEFAULT
+        val friday = makeIstMillis(2026, 12, 4)
+        val saturday = makeIstMillis(2026, 12, 5)
+        val sunday = makeIstMillis(2026, 12, 6)
+
+        assertEquals(7 * 3600.0, policy.targetSeconds(friday), 0.01)
+        assertEquals(4 * 3600.0, policy.targetSeconds(saturday), 0.01)
+        assertEquals(0.0, policy.targetSeconds(sunday), 0.01)
+        assertTrue(policy.isSaturday(saturday))
+        assertFalse(policy.isSaturday(friday))
+        assertTrue(policy.isSunday(sunday))
+    }
+
+    @Test
+    fun formURLEncodingPreservesPlusAndAtSafely() {
+        val encoded = KnowledgeProClient.encodeFormURLEncoded(
+            listOf(
+                "userName" to "jane.doe",
+                "password" to "TestPass@123+a b"
+            )
+        )
+        assertEquals("userName=jane.doe&password=TestPass%40123%2Ba+b", encoded)
+    }
+
+    @Test
+    fun loginPageDetection() {
+        val expiredHtml = """
+            <html><body>
+            <form name="loginform" method="post" action="/KnowledgePro/LoginAction.do">
+            <div id="errorMessage">Session has expired, please login again.</div>
+            </form>
+            </body></html>
+        """.trimIndent()
+        assertTrue(AttendanceHtmlParser.isLoginPage(expiredHtml))
+
+        val error = runCatching {
+            AttendanceHtmlParser.parseAttendancePage(expiredHtml, 2026, 12)
+        }.exceptionOrNull()
+        assertTrue(error is AttendanceParseException)
+        assertEquals(
+            AttendanceParseErrorType.SESSION_EXPIRED,
+            (error as AttendanceParseException).errorType
+        )
+    }
+
+    @Test
+    fun parseCurrentMonthHTML() {
+        val now = makeIstMillis(2026, 12, 5, 12, 0, 0)
+        val html = """
+            <html><body>
+            <table width="100%"><tr><td>
+            <table width="100%" cellspacing="1" cellpadding="2">
+              <tbody><tr>
+                <td class="row-odd"><div align="center">Employee Id</div></td>
+                <td class="row-even">1000001</td>
+                <td class="row-odd">Employee Name</td>
+                <td class="row-even">DEMO FACULTY</td>
+                <td class="row-odd">Employee Code</td>
+                <td class="row-even"></td>
+              </tr></tbody>
+            </table>
+            <input type="hidden" id="presentTime" value="1796452200000">
+            <table width="100%" cellspacing="1" cellpadding="2">
+              <tbody>
+                <tr>
+                  <td class="row-odd">Attendance Date</td>
+                  <td class="row-odd">In Time</td>
+                  <td class="row-odd">Out Time</td>
+                  <td class="row-odd">Total Hours:</td>
+                  <td class="row-odd">  Attendance Status:</td>
+                </tr>
+                <tr>
+                  <input type="hidden" name="punchInTimeMilliSec" value="1796440500000" id="BalanceString_0">
+                  <td class="row-even">05-12-2026</td>
+                  <td class="row-even">08:21:00</td>
+                  <td class="row-even">-</td>
+                  <td class="row-even" style="color:red;" id="totalHours_0"></td>
+                  <td class="row-even">-</td>
+                </tr>
+                <tr>
+                  <input type="hidden" name="punchInTimeMilliSec" value="-" id="BalanceString_1">
+                  <td class="row-white">04-12-2026</td>
+                  <td class="row-white">09:49:00</td>
+                  <td class="row-white">17:09:00</td>
+                  <td class="row-white" id="totalHours_1">07:20:00</td>
+                  <td class="row-white">Present</td>
+                </tr>
+                <tr>
+                  <input type="hidden" name="punchInTimeMilliSec" value="-" id="BalanceString_0">
+                  <td class="row-even">03-12-2026</td>
+                  <td class="row-even">10:14:00</td>
+                  <td class="row-even">17:26:00</td>
+                  <td class="row-even" id="totalHours_0">07:12:00</td>
+                  <td class="row-even">Present</td>
+                </tr>
+              </tbody>
+            </table>
+            </td></tr></table>
+            </body></html>
+        """.trimIndent()
+
+        val snapshot = AttendanceHtmlParser.parseAttendancePage(html, 2026, 12, now)
+        assertEquals("1000001", snapshot.profile.employeeId)
+        assertEquals("DEMO FACULTY", snapshot.profile.employeeName)
+        assertEquals(1796452200000L, snapshot.serverPresentTimeMillis)
+        assertEquals(3, snapshot.days.size)
+
+        val today = snapshot.days[0]
+        assertEquals("05-12-2026", today.dateString)
+        assertEquals(AttendanceStatus.InProgress, today.status)
+        assertEquals(1796440500000L, today.punchInMillis)
+        assertTrue(abs(today.workedDurationSeconds(now) - (3 * 3600 + 15 * 60)) < 1.0)
+
+        val expectedTargetOut = makeIstMillis(2026, 12, 5, 12, 45, 0)
+        assertEquals(expectedTargetOut, today.targetPunchOutMillis(SchedulePolicy.DEFAULT))
+        assertFalse(today.meetsTarget(SchedulePolicy.DEFAULT, nowMillis = now))
+
+        val friday = snapshot.days[1]
+        assertEquals(AttendanceStatus.Present, friday.status)
+        assertEquals(7 * 3600.0 + 20 * 60.0, friday.workedDurationSeconds(now), 0.1)
+        assertTrue(friday.meetsTarget(SchedulePolicy.DEFAULT, nowMillis = now))
+        assertTrue(abs((friday.deltaSeconds(SchedulePolicy.DEFAULT, nowMillis = now) ?: 0.0) - 20 * 60.0) < 1.0)
+    }
+
+    @Test
+    fun parsePreviousMonthEdgeCasesAndHiddenInputs() {
+        val now = makeIstMillis(2026, 12, 5, 12, 0, 0)
+        val html = """
+            <html><body>
+            <form name="viewMyAttendanceForm" action="/KnowledgePro/empViewMyAttendance.do" method="post">
+              <input type="hidden" name="formName" value="viewMyAttendanceForm">
+              <input type="hidden" name="method" value="" id="method">
+              <input type="hidden" id="tempyear" name="tempyear" value="2026">
+            </form>
+            <table width="100%">
+              <tr>
+                <td>Employee Id</td><td>1000001</td>
+                <td>Employee Name</td><td>DEMO FACULTY</td>
+                <td>Employee Code</td><td></td>
+              </tr>
+            </table>
+            <table width="100%">
+              <tbody>
+                <tr>
+                  <td class="row-odd">Attendance Date</td>
+                  <td class="row-odd">In Time</td>
+                  <td class="row-odd">Out Time</td>
+                  <td class="row-odd">Total Hours:</td>
+                  <td class="row-odd">Attendance Status:</td>
+                </tr>
+                <tr>
+                  <td class="row-even">30-11-2026</td>
+                  <td class="row-even">08:58:00</td>
+                  <td class="row-even">16:52:00</td>
+                  <td class="row-even">07:54:00</td>
+                  <td class="row-even">Present</td>
+                </tr>
+                <tr>
+                  <td class="row-white">29-11-2026</td>
+                  <td class="row-white">Sunday</td>
+                  <td class="row-white">-</td>
+                  <td class="row-white"></td>
+                  <td class="row-white"></td>
+                </tr>
+                <tr>
+                  <td class="row-even">24-11-2026</td>
+                  <td class="row-even">Holiday</td>
+                  <td class="row-even">-</td>
+                  <td class="row-even"></td>
+                  <td class="row-even"></td>
+                </tr>
+                <tr>
+                  <td class="row-white">23-11-2026</td>
+                  <td class="row-white">Absent</td>
+                  <td class="row-white">Absent</td>
+                  <td class="row-white"></td>
+                  <td class="row-white"></td>
+                </tr>
+                <tr>
+                  <td class="row-white">15-11-2026</td>
+                  <td class="row-white">13:52:00</td>
+                  <td class="row-white">15:37:00</td>
+                  <td class="row-white">01:45:00</td>
+                  <td class="row-white"></td>
+                </tr>
+                <tr>
+                  <td class="row-even">04-11-2026</td>
+                  <td class="row-even">Absent</td>
+                  <td class="row-even">15:57:00</td>
+                  <td class="row-even">-</td>
+                  <td class="row-even">Absent</td>
+                </tr>
+              </tbody>
+            </table>
+            </body></html>
+        """.trimIndent()
+
+        val hidden = AttendanceHtmlParser.extractHiddenInputs(html)
+        assertEquals("viewMyAttendanceForm", hidden["formName"])
+        assertEquals("2026", hidden["tempyear"])
+
+        val snapshot = AttendanceHtmlParser.parseAttendancePage(html, 2026, 11, now)
+        assertEquals(6, snapshot.days.size)
+        assertEquals(AttendanceStatus.Present, snapshot.days[0].status)
+        assertEquals(AttendanceStatus.Sunday, snapshot.days[1].status)
+        assertEquals(AttendanceStatus.Holiday, snapshot.days[2].status)
+        assertEquals(AttendanceStatus.Absent, snapshot.days[3].status)
+        assertEquals(AttendanceStatus.Partial, snapshot.days[4].status)
+        assertEquals(1 * 3600.0 + 45 * 60.0, snapshot.days[4].workedDurationSeconds(now), 0.1)
+        assertEquals(AttendanceStatus.Absent, snapshot.days[5].status)
+        assertNotNull(snapshot.days[5].outMillis)
+
+        val stats = MonthStats.compute(snapshot.days, SchedulePolicy.DEFAULT, nowMillis = now)
+        assertEquals(1, stats.presentDays)
+        assertEquals(2, stats.absentDays)
+        assertEquals(2, stats.holidaysAndSundays)
+        assertEquals(1, stats.trackedWorkdays)
+        assertEquals(1, stats.targetMetDays)
+        assertEquals(9 * 3600.0 + 39 * 60.0, stats.totalWorkedSeconds, 0.1)
+    }
+
+    @Test
+    fun morningAndAfternoonCountingFloors() {
+        val regularPolicy = SchedulePolicy(winterTimingsEnabled = false)
+        val satDate = makeIstMillis(2026, 11, 21)
+        val satIn = makeIstMillis(2026, 11, 21, 7, 19, 0)
+        val beforeFloor = makeIstMillis(2026, 11, 21, 7, 40, 0)
+        val satOut = makeIstMillis(2026, 11, 21, 15, 51, 0)
+
+        val earlyActiveDay = AttendanceDay(
+            dateString = "21-11-2026",
+            dateMillis = satDate,
+            inTimeText = "07:19:00",
+            outTimeText = "-",
+            totalHoursText = "",
+            rawStatusText = "-",
+            inMillis = satIn,
+            status = AttendanceStatus.InProgress
+        )
+
+        assertTrue(earlyActiveDay.isClampedToCountingFloor(regularPolicy, DayScheduleMode.STANDARD))
+        assertEquals(
+            makeIstMillis(2026, 11, 21, 7, 45, 0),
+            earlyActiveDay.effectiveCountingStartMillis(regularPolicy, DayScheduleMode.STANDARD)
+        )
+        assertEquals(0.0, earlyActiveDay.workedDurationSeconds(beforeFloor, regularPolicy, DayScheduleMode.STANDARD), 0.1)
+        assertEquals(
+            8 * 3600.0 + 6 * 60.0,
+            earlyActiveDay.workedDurationSeconds(satOut, regularPolicy, DayScheduleMode.STANDARD),
+            0.1
+        )
+        assertEquals(
+            makeIstMillis(2026, 11, 21, 11, 45, 0),
+            earlyActiveDay.targetPunchOutMillis(regularPolicy, DayScheduleMode.STANDARD)
+        )
+
+        val winterPolicy = SchedulePolicy(winterTimingsEnabled = true)
+        assertEquals("8:45 AM", winterPolicy.morningStartDisplay)
+        assertEquals("10:15 AM", winterPolicy.morningCutoffDisplay)
+        assertEquals("1:15 PM", winterPolicy.afternoonStartDisplay)
+
+        val dec4 = makeIstMillis(2026, 12, 4)
+        val dec4In = makeIstMillis(2026, 12, 4, 8, 20, 0)
+        val winterMorningDay = AttendanceDay(
+            dateString = "04-12-2026",
+            dateMillis = dec4,
+            inTimeText = "08:20:00",
+            outTimeText = "-",
+            totalHoursText = "",
+            rawStatusText = "-",
+            inMillis = dec4In,
+            status = AttendanceStatus.InProgress
+        )
+        assertEquals(
+            makeIstMillis(2026, 12, 4, 8, 45, 0),
+            winterMorningDay.effectiveCountingStartMillis(winterPolicy, DayScheduleMode.STANDARD)
+        )
+        assertEquals(
+            makeIstMillis(2026, 12, 4, 15, 45, 0),
+            winterMorningDay.targetPunchOutMillis(winterPolicy, DayScheduleMode.STANDARD)
+        )
+        assertFalse(winterMorningDay.isAfterMorningCutoff(winterPolicy, DayScheduleMode.STANDARD))
+    }
+
+    @Test
+    fun payPeriodCalculationAndAbsenceBudget() {
+        val dec6 = makeIstMillis(2026, 12, 6, 10, 0, 0)
+        val currentPeriod = PayPeriodIdentifier.current(dec6)
+        assertEquals(PayPeriodIdentifier(2026, 12), currentPeriod)
+        assertEquals(PayPeriodIdentifier(2026, 12), PayPeriodIdentifier.current(makeIstMillis(2026, 11, 28, 10, 0, 0)))
+        assertEquals(PayPeriodIdentifier(2026, 11), PayPeriodIdentifier.current(makeIstMillis(2026, 11, 27, 10, 0, 0)))
+
+        val holidays = HolidayCatalog.defaultEntries().associateBy { it.dateString }.toMutableMap()
+        val workedDates = listOf(
+            "28-11-2026" to makeIstMillis(2026, 11, 28),
+            "30-11-2026" to makeIstMillis(2026, 11, 30),
+            "01-12-2026" to makeIstMillis(2026, 12, 1),
+            "02-12-2026" to makeIstMillis(2026, 12, 2),
+            "03-12-2026" to makeIstMillis(2026, 12, 3),
+            "04-12-2026" to makeIstMillis(2026, 12, 4),
+            "05-12-2026" to makeIstMillis(2026, 12, 5)
+        )
+        val records = workedDates.associate { (str, ms) ->
+            str to AttendanceDay(
+                dateString = str,
+                dateMillis = ms,
+                inTimeText = "09:00:00",
+                outTimeText = "17:00:00",
+                totalHoursText = "08:00:00",
+                rawStatusText = "Present",
+                inMillis = ms + 9 * 3600_000L,
+                outMillis = ms + 17 * 3600_000L,
+                reportedDurationSeconds = 8 * 3600.0,
+                status = AttendanceStatus.Present
+            )
+        }
+
+        val eval = PayPeriodCalculator.evaluate(
+            period = currentPeriod,
+            recordsByDate = records,
+            holidaysByDate = holidays,
+            overridesByDate = emptyMap(),
+            targetPercentage = 0.85,
+            referenceNowMillis = dec6
+        )
+
+        assertEquals(6.0, eval.earnedSoFarWeight, 0.001)
+        assertEquals(6.0, eval.elapsedScheduledWeight, 0.001)
+        assertEquals(21.0, eval.totalScheduledWeight, 0.001)
+        assertEquals(5, eval.excludedSundays)
+        assertEquals(1, eval.excludedHolidays)
+        assertEquals(1, eval.excludedThirdSaturdays)
+        assertEquals(3.15, eval.remainingLeaveBudgetWeight, 0.001)
+        assertEquals(3, eval.maxRemainingFullWeekdays)
+        assertEquals(6, eval.maxRemainingHalfDays)
+
+        for (d in listOf("23-12-2026", "24-12-2026", "26-12-2026")) {
+            holidays[d] = holidays.getValue(d).copy(isEnabled = true)
+        }
+        val evalWithBreak = PayPeriodCalculator.evaluate(
+            period = currentPeriod,
+            recordsByDate = records,
+            holidaysByDate = holidays,
+            overridesByDate = emptyMap(),
+            targetPercentage = 0.85,
+            referenceNowMillis = dec6
+        )
+        assertEquals(18.5, evalWithBreak.totalScheduledWeight, 0.001)
+        assertEquals(4, evalWithBreak.excludedHolidays)
+    }
+
+    @Test
+    fun autoRetrySafetyClassification() {
+        assertTrue(KnowledgeProException.NetworkFailure("timeout").isRetryableNetworkError)
+        assertFalse(KnowledgeProException.NetworkFailure("timeout").isAuthBlocker)
+
+        assertFalse(KnowledgeProException.InvalidCredentials("bad").isRetryableNetworkError)
+        assertTrue(KnowledgeProException.InvalidCredentials("bad").isAuthBlocker)
+
+        assertFalse(KnowledgeProException.AlreadyLoggedInElsewhere.isRetryableNetworkError)
+        assertTrue(KnowledgeProException.AlreadyLoggedInElsewhere.isAuthBlocker)
+
+        assertFalse(KnowledgeProException.AccountLocked("locked").isRetryableNetworkError)
+        assertTrue(KnowledgeProException.AccountLocked("locked").isAuthBlocker)
+    }
+
+    @Test
+    fun releaseVersionComparisonAndApkDecoding() {
+        assertTrue(AppVersionUtils.isNewerVersion("v1.1.1", "1.1.0"))
+        assertTrue(AppVersionUtils.isNewerVersion("1.2.0", "v1.1.10"))
+        assertFalse(AppVersionUtils.isNewerVersion("v1.1.0", "1.1.0"))
+        assertFalse(AppVersionUtils.isNewerVersion("1.0.9", "1.1.0"))
+
+        val releaseJson = """
+            {
+              "tag_name": "v1.1.11",
+              "name": "KP Attendance v1.1.11",
+              "body": "Android release support",
+              "html_url": "https://github.com/ongkiii/KPAttendance/releases/tag/v1.1.11",
+              "assets": [
+                {
+                  "name": "KPAttendance-v1.1.11-macOS.zip",
+                  "size": 1900000,
+                  "browser_download_url": "https://github.com/ongkiii/KPAttendance/releases/download/v1.1.11/KPAttendance-v1.1.11-macOS.zip"
+                },
+                {
+                  "name": "KPAttendance-v1.1.11-unsigned.ipa",
+                  "size": 2400000,
+                  "browser_download_url": "https://github.com/ongkiii/KPAttendance/releases/download/v1.1.11/KPAttendance-v1.1.11-unsigned.ipa"
+                },
+                {
+                  "name": "KPAttendance-v1.1.11.apk",
+                  "size": 5200000,
+                  "browser_download_url": "https://github.com/ongkiii/KPAttendance/releases/download/v1.1.11/KPAttendance-v1.1.11.apk"
+                }
+              ]
+            }
+        """.trimIndent()
+        val decoded = lenientJson.decodeFromString<GitHubReleaseInfo>(releaseJson)
+        assertEquals("KPAttendance-v1.1.11.apk", decoded.apkDownloadUrl?.substringAfterLast('/'))
+        assertEquals("KPAttendance-v1.1.11-unsigned.ipa", decoded.ipaDownloadUrl?.substringAfterLast('/'))
+        assertEquals("KPAttendance-v1.1.11-macOS.zip", decoded.macDownloadUrl?.substringAfterLast('/'))
+    }
+
+    @Test
+    fun sharedPunchSnapshotRoundTrip() {
+        val now = makeIstMillis(2026, 12, 7, 12, 0, 0)
+        val start = makeIstMillis(2026, 12, 7, 8, 45, 0)
+        val targetOut = makeIstMillis(2026, 12, 7, 15, 45, 0)
+        val snapshot = SharedPunchSnapshot(
+            employeeName = "DEMO FACULTY",
+            employeeId = "1000001",
+            dateString = "07-12-2026",
+            statusLabel = "Active",
+            isActivePunch = true,
+            isOffDay = false,
+            isSaturday = false,
+            winterTimingsEnabled = true,
+            inMillis = start,
+            effectiveStartMillis = start,
+            targetOutMillis = targetOut,
+            targetSeconds = 7 * 3600.0,
+            payPeriodCurrentPct = 95.2,
+            payPeriodProjectedPct = 95.2,
+            payPeriodLeaveBudgetDays = 3.1,
+            payPeriodTitle = "28 Nov – 27 Dec 2026",
+            syncedAtMillis = now
+        )
+        val encoded = Json.encodeToString(snapshot)
+        val decoded = Json.decodeFromString<SharedPunchSnapshot>(encoded)
+        assertEquals(snapshot, decoded)
+        assertEquals(3 * 3600.0 + 15 * 60.0, decoded.workedDurationSeconds(now), 0.1)
+    }
+
+    @Test
+    fun esproAttendanceParserRowsAndRefresh() {
+        val now = makeIstMillis(2026, 12, 7, 13, 30, 0)
+        val json = """
+            [
+              {"attendanceDate":"07-Dec-2026","inTime":"08:50:00","outTime":"-","totalHours":"-","statusName":"Present"},
+              {"attendanceDate":"06-Dec-2026","inTime":"11:28:00","outTime":"17:15:00","totalHours":"05:47:00","statusName":"Sunday"},
+              {"attendanceDate":"05-Dec-2026","inTime":"08:21:00","outTime":"12:46:00","totalHours":"04:01:00","statusName":"Present"},
+              {"attendanceDate":"04-Nov-2026","inTime":null,"outTime":"15:57:00","totalHours":"00:00:00","statusName":"Absent"},
+              {"attendanceDate":"01-Nov-2026","inTime":null,"outTime":null,"totalHours":null,"statusName":"Holiday"}
+            ]
+        """.trimIndent()
+        val days = ESProAttendanceParser.parseAttendanceRows(json, now)
+        assertEquals(5, days.size)
+        assertEquals(AttendanceStatus.InProgress, days.first { it.dateString == "07-12-2026" }.status)
+        assertEquals(AttendanceStatus.Sunday, days.first { it.dateString == "06-12-2026" }.status)
+        assertEquals(AttendanceStatus.Present, days.first { it.dateString == "05-12-2026" }.status)
+        assertEquals(AttendanceStatus.Absent, days.first { it.dateString == "04-11-2026" }.status)
+        assertEquals(AttendanceStatus.Holiday, days.first { it.dateString == "01-11-2026" }.status)
+
+        val (tok1, rt1) = ESProAttendanceParser.parseRefreshTokenResponse("""{"token":"jwt.header.sig"}""")
+        assertEquals("jwt.header.sig", tok1)
+        assertNull(rt1)
+
+        val (tok2, rt2) = ESProAttendanceParser.parseRefreshTokenResponse("""{"data":{"token":"jwt2","refreshToken":"rt2"}}""")
+        assertEquals("jwt2", tok2)
+        assertEquals("rt2", rt2)
+
+        val err = runCatching {
+            ESProAttendanceParser.parseRefreshTokenResponse("""{"success":false,"message":"Session expired"}""")
+        }.exceptionOrNull()
+        assertTrue(err is ESProException.SessionExpired)
+    }
+}

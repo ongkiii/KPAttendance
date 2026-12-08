@@ -1,7 +1,17 @@
 # Changelog
 
 All notable changes to **KP Attendance** (macOS & iOS) are documented here.
-Every push to `main` automatically updates GitHub Releases and builds synchronized artifacts for both platforms (`KPAttendance-v<version>-macOS.zip` and `KPAttendance-v<version>-unsigned.ipa`).
+Every push to `main` automatically updates GitHub Releases and builds synchronized artifacts for all three platforms (`KPAttendance-v<version>-macOS.zip`, `KPAttendance-v<version>-unsigned.ipa`, and `KPAttendance-v<version>.apk`).
+
+## [v1.1.11] - 2026-12-08
+
+### Added
+- **Native Android App (`Android/`, `com.angkit.kpattendance`):** Built a native Kotlin + Jetpack Compose Android companion inside the repository with complete parity to macOS and iOS:
+  - KnowledgePro HTML portal client + parser, Regular/Winter (`+1h`) schedule rules, morning/afternoon floors, exponential backoff auto-retry, and network recovery.
+  - Strictly-secondary **ESPro ERP Backup** (`REST` API + transparent JWT refresh + embedded `WebView` reCAPTCHA sign-in), storing credentials and tokens in **Android Keystore (`AES-256-GCM`)**.
+  - Interactive **85% Pay Period (`28th → 27th`)** calculator, leave simulator, and 2026–2027 Holiday editor, plus Attendance Log search + CSV export and daily balance Analytics chart.
+  - **Jetpack Glance Home Screen Widget** with live `Chronometer`, target out countdown, 85% Cycle summary, tap-to-sync action callback, **Ongoing Live Shift Notification**, and scheduled `"Minimum Hours Completed"` alerts.
+  - Added automated Android JUnit tests and release `.apk` packaging (`scripts/build_apk.sh`) in `.github/workflows/release.yml` and `scripts/sync_all.sh`.
 
 ## [v1.1.10] - 2026-12-08
 
