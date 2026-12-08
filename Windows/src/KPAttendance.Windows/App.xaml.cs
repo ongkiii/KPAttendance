@@ -9,7 +9,7 @@ namespace KPAttendance.Windows;
 public partial class App : Application
 {
     private readonly bool _startInBackground;
-    private readonly EventWaitHandle _activateEvent;
+    private readonly EventWaitHandle? _activateEvent;
     private CancellationTokenSource? _activationCts;
     private TrayIconHost? _trayHost;
     private DesktopWidgetController? _widgetController;
@@ -17,6 +17,10 @@ public partial class App : Application
     private MainWindow? _mainWindow;
     private TrayFlyoutWindow? _flyoutWindow;
     private bool _isQuitting;
+
+    public App()
+    {
+    }
 
     public App(bool startInBackground, EventWaitHandle activateEvent)
     {
@@ -101,6 +105,7 @@ public partial class App : Application
 
     private void ListenForSecondInstanceActivation()
     {
+        if (_activateEvent is null) return;
         _activationCts = new CancellationTokenSource();
         var token = _activationCts.Token;
 
