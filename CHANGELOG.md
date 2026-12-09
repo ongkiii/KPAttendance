@@ -3,6 +3,11 @@
 All notable changes to **KP Attendance** (macOS & iOS) are documented here.
 Every push to `main` automatically updates GitHub Releases and builds synchronized artifacts for all three platforms (`KPAttendance-v<version>-macOS.zip`, `KPAttendance-v<version>-unsigned.ipa`, and `KPAttendance-v<version>.apk`).
 
+## [v1.1.13] - 2026-12-09
+
+### Changes
+- fix(android): fix blank ESPro WebView and center widget timer (812bb8b)
+
 ## [v1.1.12] - 2026-12-09
 
 ### Changes
