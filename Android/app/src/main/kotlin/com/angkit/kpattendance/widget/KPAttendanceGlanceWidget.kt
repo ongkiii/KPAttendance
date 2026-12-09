@@ -40,6 +40,7 @@ import androidx.glance.layout.padding
 import androidx.glance.layout.width
 import androidx.glance.text.FontWeight
 import androidx.glance.text.Text
+import androidx.glance.text.TextAlign
 import androidx.glance.text.TextStyle
 import androidx.glance.unit.ColorProvider
 import com.angkit.kpattendance.MainActivity
@@ -195,41 +196,53 @@ class KPAttendanceGlanceWidget : GlanceAppWidget() {
     ) {
         val now = IstTime.nowMillis()
         HeaderRow(snap = snap, secondaryText = secondaryText)
-        Spacer(modifier = GlanceModifier.height(6.dp))
+        Spacer(modifier = GlanceModifier.defaultWeight())
 
-        if (snap.isActivePunch) {
-            val start = snap.effectiveStartMillis ?: snap.inMillis
-            if (start != null) {
-                ChronometerBlock(effectiveStartMillis = start, isDark = isDark)
-            }
-            snap.targetOutMillis?.let { targetOut ->
-                val met = now >= targetOut
+        Column(
+            modifier = GlanceModifier.fillMaxWidth(),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            if (snap.isActivePunch) {
+                val start = snap.effectiveStartMillis ?: snap.inMillis
+                if (start != null) {
+                    ChronometerBlock(effectiveStartMillis = start, isDark = isDark)
+                }
+                snap.targetOutMillis?.let { targetOut ->
+                    val met = now >= targetOut
+                    Text(
+                        text = if (met) "Target Met ✓" else "Out ${TimeFormatting.timeOfDay12h(targetOut)}",
+                        style = TextStyle(
+                            color = ColorProvider(if (met) Color(0xFF16A34A) else Color(0xFFF59E0B)),
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Medium,
+                            textAlign = TextAlign.Center
+                        )
+                    )
+                }
+            } else {
+                val label = snap.completedDurationSeconds?.let { TimeFormatting.hoursMinutes(it) } ?: snap.statusLabel
                 Text(
-                    text = if (met) "Target Met ✓" else "Out ${TimeFormatting.timeOfDay12h(targetOut)}",
+                    text = label,
                     style = TextStyle(
-                        color = ColorProvider(if (met) Color(0xFF16A34A) else Color(0xFFF59E0B)),
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Medium
+                        color = ColorProvider(primaryText),
+                        fontSize = 20.sp,
+                        fontWeight = FontWeight.Bold,
+                        textAlign = TextAlign.Center
                     )
                 )
             }
-        } else {
-            val label = snap.completedDurationSeconds?.let { TimeFormatting.hoursMinutes(it) } ?: snap.statusLabel
-            Text(
-                text = label,
-                style = TextStyle(
-                    color = ColorProvider(primaryText),
-                    fontSize = 20.sp,
-                    fontWeight = FontWeight.Bold
-                )
-            )
         }
 
         Spacer(modifier = GlanceModifier.defaultWeight())
 
         snap.payPeriodCurrentPct?.let { pct ->
             val pctColor = if (pct >= 85.0) Color(0xFF16A34A) else Color(0xFFEF4444)
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            Row(
+                modifier = GlanceModifier.fillMaxWidth(),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
                 Text(
                     text = "85% Cycle: ",
                     style = TextStyle(color = ColorProvider(secondaryText), fontSize = 11.sp)
@@ -247,7 +260,7 @@ class KPAttendanceGlanceWidget : GlanceAppWidget() {
     }
 
     @Composable
-    private fun WideWidgetBody(
+    private fun ColumnScope.WideWidgetBody(
         snap: SharedPunchSnapshot,
         isDark: Boolean,
         primaryText: Color,
@@ -255,19 +268,24 @@ class KPAttendanceGlanceWidget : GlanceAppWidget() {
     ) {
         val now = IstTime.nowMillis()
         HeaderRow(snap = snap, secondaryText = secondaryText)
-        Spacer(modifier = GlanceModifier.height(6.dp))
+        Spacer(modifier = GlanceModifier.defaultWeight())
 
         Row(
             modifier = GlanceModifier.fillMaxWidth(),
-            verticalAlignment = Alignment.Top
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            Column(modifier = GlanceModifier.defaultWeight()) {
+            Column(
+                modifier = GlanceModifier.defaultWeight(),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
                 Text(
                     text = if (snap.isSaturday) "Saturday • Min 4h" else "Weekday • Min 7h",
                     style = TextStyle(
                         color = ColorProvider(secondaryText),
                         fontSize = 11.sp,
-                        fontWeight = FontWeight.Medium
+                        fontWeight = FontWeight.Medium,
+                        textAlign = TextAlign.Center
                     )
                 )
                 Spacer(modifier = GlanceModifier.height(2.dp))
@@ -279,7 +297,11 @@ class KPAttendanceGlanceWidget : GlanceAppWidget() {
                     snap.inMillis?.let { inMs ->
                         Text(
                             text = "In ${TimeFormatting.timeOfDay12h(inMs)}",
-                            style = TextStyle(color = ColorProvider(secondaryText), fontSize = 11.sp)
+                            style = TextStyle(
+                                color = ColorProvider(secondaryText),
+                                fontSize = 11.sp,
+                                textAlign = TextAlign.Center
+                            )
                         )
                     }
                     snap.targetOutMillis?.let { targetOut ->
@@ -289,7 +311,8 @@ class KPAttendanceGlanceWidget : GlanceAppWidget() {
                             style = TextStyle(
                                 color = ColorProvider(if (met) Color(0xFF16A34A) else Color(0xFFF59E0B)),
                                 fontSize = 12.sp,
-                                fontWeight = FontWeight.Medium
+                                fontWeight = FontWeight.Medium,
+                                textAlign = TextAlign.Center
                             )
                         )
                     }
@@ -299,25 +322,35 @@ class KPAttendanceGlanceWidget : GlanceAppWidget() {
                         style = TextStyle(
                             color = ColorProvider(primaryText),
                             fontSize = 20.sp,
-                            fontWeight = FontWeight.Bold
+                            fontWeight = FontWeight.Bold,
+                            textAlign = TextAlign.Center
                         )
                     )
                     Text(
                         text = snap.statusLabel,
-                        style = TextStyle(color = ColorProvider(secondaryText), fontSize = 11.sp)
+                        style = TextStyle(
+                            color = ColorProvider(secondaryText),
+                            fontSize = 11.sp,
+                            textAlign = TextAlign.Center
+                        )
                     )
                 }
             }
 
             Spacer(modifier = GlanceModifier.width(12.dp))
 
-            Column(modifier = GlanceModifier.defaultWeight()) {
+            Column(
+                modifier = GlanceModifier.defaultWeight(),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
                 Text(
                     text = "85% PAY PERIOD",
                     style = TextStyle(
                         color = ColorProvider(secondaryText),
                         fontSize = 10.sp,
-                        fontWeight = FontWeight.Bold
+                        fontWeight = FontWeight.Bold,
+                        textAlign = TextAlign.Center
                     )
                 )
                 Spacer(modifier = GlanceModifier.height(2.dp))
@@ -329,7 +362,8 @@ class KPAttendanceGlanceWidget : GlanceAppWidget() {
                         style = TextStyle(
                             color = ColorProvider(pctColor),
                             fontSize = 20.sp,
-                            fontWeight = FontWeight.Bold
+                            fontWeight = FontWeight.Bold,
+                            textAlign = TextAlign.Center
                         )
                     )
                 } else {
@@ -338,29 +372,40 @@ class KPAttendanceGlanceWidget : GlanceAppWidget() {
                         style = TextStyle(
                             color = ColorProvider(primaryText),
                             fontSize = 20.sp,
-                            fontWeight = FontWeight.Bold
+                            fontWeight = FontWeight.Bold,
+                            textAlign = TextAlign.Center
                         )
                     )
                 }
                 snap.payPeriodLeaveBudgetDays?.let { budget ->
                     Text(
                         text = String.format(Locale.US, "Leave left: %.1fd", budget),
-                        style = TextStyle(color = ColorProvider(secondaryText), fontSize = 11.sp)
+                        style = TextStyle(
+                            color = ColorProvider(secondaryText),
+                            fontSize = 11.sp,
+                            textAlign = TextAlign.Center
+                        )
                     )
                 }
                 snap.payPeriodTitle?.let { title ->
                     Text(
                         text = title,
-                        style = TextStyle(color = ColorProvider(secondaryText), fontSize = 10.sp),
+                        style = TextStyle(
+                            color = ColorProvider(secondaryText),
+                            fontSize = 10.sp,
+                            textAlign = TextAlign.Center
+                        ),
                         maxLines = 1
                     )
                 }
             }
         }
+
+        Spacer(modifier = GlanceModifier.defaultWeight())
     }
 
     @Composable
-    private fun EmptyWidgetBody(primaryText: Color, secondaryText: Color) {
+    private fun ColumnScope.EmptyWidgetBody(primaryText: Color, secondaryText: Color) {
         Column(modifier = GlanceModifier.fillMaxSize()) {
             Row(modifier = GlanceModifier.fillMaxWidth()) {
                 Text(
@@ -378,11 +423,22 @@ class KPAttendanceGlanceWidget : GlanceAppWidget() {
                     style = TextStyle(color = ColorProvider(secondaryText), fontSize = 11.sp)
                 )
             }
-            Spacer(modifier = GlanceModifier.height(8.dp))
-            Text(
-                text = "Tap to open & sync live punch data.",
-                style = TextStyle(color = ColorProvider(secondaryText), fontSize = 12.sp)
-            )
+            Spacer(modifier = GlanceModifier.defaultWeight())
+            Column(
+                modifier = GlanceModifier.fillMaxWidth(),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "Tap to open & sync live punch data.",
+                    style = TextStyle(
+                        color = ColorProvider(secondaryText),
+                        fontSize = 12.sp,
+                        textAlign = TextAlign.Center
+                    )
+                )
+            }
+            Spacer(modifier = GlanceModifier.defaultWeight())
         }
     }
 
