@@ -3,6 +3,11 @@
 All notable changes to **KP Attendance** (macOS & iOS) are documented here.
 Every push to `main` automatically updates GitHub Releases and builds synchronized artifacts for all three platforms (`KPAttendance-v<version>-macOS.zip`, `KPAttendance-v<version>-unsigned.ipa`, and `KPAttendance-v<version>.apk`).
 
+## [v1.1.14] - 2026-12-10
+
+### Changes
+- fix(espro): harden token refresh headers, retries, and 400/502 handling (7fc0086)
+
 ## [v1.1.13] - 2026-12-09
 
 ### Changes
