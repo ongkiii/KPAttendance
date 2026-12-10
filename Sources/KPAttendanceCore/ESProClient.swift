@@ -252,10 +252,17 @@ public enum ESProAttendanceParser {
 public actor ESProClient {
     public static let portalURL = URL(string: "https://espro.christuniversity.in/ERP/")!
     public static let apiBaseURL = URL(string: "https://espro.christuniversity.in:81/")!
+    private static let transientStatusCodes: Set<Int> = [502, 503, 504]
 
     private let session: URLSession
+    private let retryDelaysNanoseconds: [UInt64]
+    private var inFlightRefresh: [String: Task<ESProSession, Error>] = [:]
+    private var lastRefreshed: (token: String, refreshToken: String, result: ESProSession, at: Date)?
 
-    public init(configuration: URLSessionConfiguration? = nil) {
+    public init(
+        configuration: URLSessionConfiguration? = nil,
+        retryDelaysNanoseconds: [UInt64] = [400_000_000, 1_200_000_000]
+    ) {
         let config = configuration ?? URLSessionConfiguration.ephemeral
         config.httpCookieAcceptPolicy = .always
         config.httpShouldSetCookies = true
@@ -263,40 +270,72 @@ public actor ESProClient {
         config.timeoutIntervalForRequest = 25
         config.timeoutIntervalForResource = 45
         self.session = URLSession(configuration: config)
+        self.retryDelaysNanoseconds = retryDelaysNanoseconds
     }
 
     /// Refreshes a short-lived ESPro JWT using the saved `refreshToken`.
+    /// Concurrent callers sharing the same stale tokens coalesce onto a single refresh request.
     public func refreshAccessToken(session esproSession: ESProSession) async throws -> ESProSession {
         let refreshToken = esproSession.refreshToken.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !refreshToken.isEmpty else {
             throw ESProError.sessionExpired
         }
+        let accessToken = esproSession.token.trimmingCharacters(in: .whitespacesAndNewlines)
 
-        let url = URL(string: "Public/Security/refresh", relativeTo: Self.apiBaseURL)!
-        var request = URLRequest(url: url)
-        request.httpMethod = "POST"
-        request.setValue("application/json;charset=UTF-8", forHTTPHeaderField: "Content-Type")
-        request.setValue("application/json, text/plain, */*", forHTTPHeaderField: "Accept")
-        request.setValue("https://espro.christuniversity.in", forHTTPHeaderField: "Origin")
-        request.setValue("https://espro.christuniversity.in/ERP/", forHTTPHeaderField: "Referer")
-        request.httpBody = try JSONSerialization.data(withJSONObject: ["refreshToken": refreshToken])
-
-        let (data, http) = try await performRequest(request)
-        if http.statusCode == 401 || http.statusCode == 403 {
-            throw ESProError.sessionExpired
-        }
-        guard (200...299).contains(http.statusCode) else {
-            throw ESProError.unexpectedResponse("HTTP \(http.statusCode) while refreshing ESPro session.")
+        if let last = lastRefreshed,
+           last.token == accessToken,
+           last.refreshToken == refreshToken,
+           Date().timeIntervalSince(last.at) < 60 {
+            return last.result
         }
 
-        let parsed = try ESProAttendanceParser.parseRefreshTokenResponse(data: data)
-        var updated = esproSession
-        updated.token = parsed.token
-        if let nextRefresh = parsed.refreshToken {
-            updated.refreshToken = nextRefresh
+        let coalesceKey = "\(accessToken)|\(refreshToken)"
+        if let existing = inFlightRefresh[coalesceKey] {
+            return try await existing.value
         }
-        updated.capturedAt = Date()
-        return updated
+
+        let task = Task<ESProSession, Error> { [session, retryDelaysNanoseconds] in
+            var request = URLRequest(url: URL(string: "Public/Security/refresh", relativeTo: Self.apiBaseURL)!)
+            request.httpMethod = "POST"
+            Self.applyCommonAPIHeaders(
+                to: &request,
+                accessToken: accessToken,
+                campusIds: esproSession.campusIds
+            )
+            request.httpBody = try JSONSerialization.data(withJSONObject: ["refreshToken": refreshToken])
+
+            let (data, http) = try await Self.performRequest(
+                request,
+                using: session,
+                retryDelaysNanoseconds: retryDelaysNanoseconds
+            )
+            if http.statusCode == 400 || http.statusCode == 401 || http.statusCode == 403 {
+                throw ESProError.sessionExpired
+            }
+            if Self.transientStatusCodes.contains(http.statusCode) {
+                throw ESProError.unexpectedResponse(
+                    "ESPro server is temporarily unavailable (HTTP \(http.statusCode) gateway error while refreshing ESPro session)."
+                )
+            }
+            guard (200...299).contains(http.statusCode) else {
+                throw ESProError.unexpectedResponse("HTTP \(http.statusCode) while refreshing ESPro session.")
+            }
+
+            let parsed = try ESProAttendanceParser.parseRefreshTokenResponse(data: data)
+            var updated = esproSession
+            updated.token = parsed.token
+            if let nextRefresh = parsed.refreshToken {
+                updated.refreshToken = nextRefresh
+            }
+            updated.capturedAt = Date()
+            return updated
+        }
+
+        inFlightRefresh[coalesceKey] = task
+        defer { inFlightRefresh[coalesceKey] = nil }
+        let refreshed = try await task.value
+        lastRefreshed = (accessToken, refreshToken, refreshed, Date())
+        return refreshed
     }
 
     /// Fetches one ESPro attendance window, transparently refreshing the JWT once on 401/403.
@@ -449,7 +488,8 @@ public actor ESProClient {
         session esproSession: ESProSession,
         referenceNow: Date
     ) async throws -> [AttendanceDay] {
-        guard !esproSession.token.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+        let accessToken = esproSession.token.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !accessToken.isEmpty else {
             throw ESProError.sessionExpired
         }
 
@@ -457,21 +497,25 @@ public actor ESProClient {
         let url = URL(string: path, relativeTo: Self.apiBaseURL)!
         var request = URLRequest(url: url)
         request.httpMethod = "POST"
-        request.setValue("Bearer \(esproSession.token)", forHTTPHeaderField: "Authorization")
-        request.setValue("1", forHTTPHeaderField: "x_jwt_id")
-        let cleanCampus = esproSession.campusIds
-            .trimmingCharacters(in: CharacterSet(charactersIn: ", \t\r\n"))
-        request.setValue(cleanCampus.isEmpty ? "2" : cleanCampus, forHTTPHeaderField: "__campus_ids")
-        request.setValue("EMP", forHTTPHeaderField: "x_jwt_type")
-        request.setValue("application/json;charset=UTF-8", forHTTPHeaderField: "Content-Type")
-        request.setValue("application/json, text/plain, */*", forHTTPHeaderField: "Accept")
-        request.setValue("https://espro.christuniversity.in", forHTTPHeaderField: "Origin")
-        request.setValue("https://espro.christuniversity.in/ERP/", forHTTPHeaderField: "Referer")
+        Self.applyCommonAPIHeaders(
+            to: &request,
+            accessToken: accessToken,
+            campusIds: esproSession.campusIds
+        )
         request.httpBody = Data("{}".utf8)
 
-        let (data, http) = try await performRequest(request)
+        let (data, http) = try await Self.performRequest(
+            request,
+            using: session,
+            retryDelaysNanoseconds: retryDelaysNanoseconds
+        )
         if http.statusCode == 401 || http.statusCode == 403 {
             throw ESProError.sessionExpired
+        }
+        if Self.transientStatusCodes.contains(http.statusCode) {
+            throw ESProError.unexpectedResponse(
+                "ESPro server is temporarily unavailable (HTTP \(http.statusCode) gateway error)."
+            )
         }
         guard (200...299).contains(http.statusCode) else {
             throw ESProError.unexpectedResponse("HTTP \(http.statusCode) from ESPro attendance API.")
@@ -480,17 +524,59 @@ public actor ESProClient {
         return try ESProAttendanceParser.parseAttendanceRows(data: data, referenceNow: referenceNow)
     }
 
-    private func performRequest(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
-        let data: Data
-        let response: URLResponse
-        do {
-            (data, response) = try await session.data(for: request)
-        } catch {
-            throw ESProError.networkFailure(error.localizedDescription)
+    private static func applyCommonAPIHeaders(
+        to request: inout URLRequest,
+        accessToken: String,
+        campusIds: String
+    ) {
+        if !accessToken.isEmpty {
+            request.setValue("Bearer \(accessToken)", forHTTPHeaderField: "Authorization")
         }
-        guard let http = response as? HTTPURLResponse else {
-            throw ESProError.unexpectedResponse("Invalid HTTP response from ESPro.")
+        request.setValue("1", forHTTPHeaderField: "x_jwt_id")
+        let cleanCampus = campusIds.trimmingCharacters(in: CharacterSet(charactersIn: ", \t\r\n"))
+        request.setValue(cleanCampus.isEmpty ? "2" : cleanCampus, forHTTPHeaderField: "__campus_ids")
+        request.setValue("EMP", forHTTPHeaderField: "x_jwt_type")
+        request.setValue("application/json;charset=UTF-8", forHTTPHeaderField: "Content-Type")
+        request.setValue("application/json, text/plain, */*", forHTTPHeaderField: "Accept")
+        request.setValue("https://espro.christuniversity.in", forHTTPHeaderField: "Origin")
+        request.setValue("https://espro.christuniversity.in/ERP/", forHTTPHeaderField: "Referer")
+    }
+
+    private static func isRetryableTransportError(_ error: Error) -> Bool {
+        guard let urlError = error as? URLError else { return false }
+        return urlError.code == .timedOut
+            || urlError.code == .networkConnectionLost
+            || urlError.code == .cannotConnectToHost
+            || urlError.code == .cannotFindHost
+    }
+
+    private static func performRequest(
+        _ request: URLRequest,
+        using session: URLSession,
+        retryDelaysNanoseconds: [UInt64]
+    ) async throws -> (Data, HTTPURLResponse) {
+        let totalAttempts = 1 + retryDelaysNanoseconds.count
+        for attempt in 0..<totalAttempts {
+            do {
+                let (data, response) = try await session.data(for: request)
+                guard let http = response as? HTTPURLResponse else {
+                    throw ESProError.unexpectedResponse("Invalid HTTP response from ESPro.")
+                }
+                if transientStatusCodes.contains(http.statusCode) && attempt < retryDelaysNanoseconds.count {
+                    try? await Task.sleep(nanoseconds: retryDelaysNanoseconds[attempt])
+                    continue
+                }
+                return (data, http)
+            } catch let error as ESProError {
+                throw error
+            } catch {
+                if isRetryableTransportError(error) && attempt < retryDelaysNanoseconds.count {
+                    try? await Task.sleep(nanoseconds: retryDelaysNanoseconds[attempt])
+                    continue
+                }
+                throw ESProError.networkFailure(error.localizedDescription)
+            }
         }
-        return (data, http)
+        throw ESProError.networkFailure("Exhausted retries contacting ESPro.")
     }
 }

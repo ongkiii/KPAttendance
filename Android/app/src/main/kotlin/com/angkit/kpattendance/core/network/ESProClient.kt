@@ -11,6 +11,9 @@ import com.angkit.kpattendance.core.util.TimeFormatting
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
@@ -251,7 +254,8 @@ object ESProAttendanceParser {
 }
 
 class ESProClient(
-    baseClient: OkHttpClient? = null
+    baseClient: OkHttpClient? = null,
+    private val retryDelaysMillis: List<Long> = listOf(400L, 1_200L)
 ) {
     private val httpClient: OkHttpClient = (baseClient?.newBuilder() ?: OkHttpClient.Builder())
         .connectTimeout(25, TimeUnit.SECONDS)
@@ -259,30 +263,58 @@ class ESProClient(
         .callTimeout(45, TimeUnit.SECONDS)
         .build()
 
+    private val refreshMutex = Mutex()
+    private var lastRefreshed: LastRefreshEntry? = null
+
+    private data class LastRefreshEntry(
+        val accessToken: String,
+        val refreshToken: String,
+        val refreshed: ESProSession,
+        val timestampMillis: Long
+    )
+
     suspend fun refreshAccessToken(esproSession: ESProSession): ESProSession = withContext(Dispatchers.IO) {
         val refreshToken = esproSession.refreshToken.trim()
         if (refreshToken.isEmpty()) throw ESProException.SessionExpired
+        val accessToken = esproSession.token.trim()
 
-        val payload = buildJsonObject { put("refreshToken", refreshToken) }.toString()
-        val request = Request.Builder()
-            .url("${API_BASE_URL}Public/Security/refresh")
-            .post(payload.toRequestBody("application/json;charset=UTF-8".toMediaType()))
-            .header("Accept", "application/json, text/plain, */*")
-            .header("Origin", "https://espro.christuniversity.in")
-            .header("Referer", PORTAL_URL)
-            .build()
+        refreshMutex.withLock {
+            val nowMs = IstTime.nowMillis()
+            lastRefreshed?.let { cached ->
+                if (cached.accessToken == accessToken &&
+                    cached.refreshToken == refreshToken &&
+                    (nowMs - cached.timestampMillis) in 0 until 60_000L
+                ) {
+                    return@withContext cached.refreshed
+                }
+            }
 
-        val (code, bodyText) = executeRequest(request)
-        if (code == 401 || code == 403) throw ESProException.SessionExpired
-        if (code !in 200..299) {
-            throw ESProException.UnexpectedResponse("HTTP $code while refreshing ESPro session.")
+            val payload = buildJsonObject { put("refreshToken", refreshToken) }.toString()
+            val request = Request.Builder()
+                .url("${API_BASE_URL}Public/Security/refresh")
+                .post(payload.toRequestBody("application/json;charset=UTF-8".toMediaType()))
+                .applyCommonApiHeaders(accessToken, esproSession.campusIds)
+                .build()
+
+            val (code, bodyText) = executeRequest(request)
+            if (code == 400 || code == 401 || code == 403) throw ESProException.SessionExpired
+            if (code in TRANSIENT_GATEWAY_CODES) {
+                throw ESProException.UnexpectedResponse(
+                    "ESPro server is temporarily unavailable (HTTP $code gateway error while refreshing ESPro session)."
+                )
+            }
+            if (code !in 200..299) {
+                throw ESProException.UnexpectedResponse("HTTP $code while refreshing ESPro session.")
+            }
+            val (newToken, nextRefresh) = ESProAttendanceParser.parseRefreshTokenResponse(bodyText)
+            val updated = esproSession.copy(
+                token = newToken,
+                refreshToken = nextRefresh ?: esproSession.refreshToken,
+                capturedAtMillis = IstTime.nowMillis()
+            )
+            lastRefreshed = LastRefreshEntry(accessToken, refreshToken, updated, IstTime.nowMillis())
+            updated
         }
-        val (newToken, nextRefresh) = ESProAttendanceParser.parseRefreshTokenResponse(bodyText)
-        esproSession.copy(
-            token = newToken,
-            refreshToken = nextRefresh ?: esproSession.refreshToken,
-            capturedAtMillis = IstTime.nowMillis()
-        )
     }
 
     suspend fun fetchDuration(
@@ -421,42 +453,71 @@ class ESProClient(
         esproSession: ESProSession,
         referenceNowMillis: Long
     ): List<AttendanceDay> = withContext(Dispatchers.IO) {
-        if (esproSession.token.trim().isEmpty()) throw ESProException.SessionExpired
+        val accessToken = esproSession.token.trim()
+        if (accessToken.isEmpty()) throw ESProException.SessionExpired
 
-        val cleanCampus = esproSession.campusIds.trim(',', ' ', '\t', '\r', '\n').ifEmpty { "2" }
         val request = Request.Builder()
             .url("${API_BASE_URL}Protected/KPServiceNew/rest/getEmpAttendance?duration=${duration.queryValue}")
             .post("{}".toRequestBody("application/json;charset=UTF-8".toMediaType()))
-            .header("Authorization", "Bearer ${esproSession.token}")
-            .header("x_jwt_id", "1")
-            .header("__campus_ids", cleanCampus)
-            .header("x_jwt_type", "EMP")
-            .header("Accept", "application/json, text/plain, */*")
-            .header("Origin", "https://espro.christuniversity.in")
-            .header("Referer", PORTAL_URL)
+            .applyCommonApiHeaders(accessToken, esproSession.campusIds)
             .build()
 
         val (code, bodyText) = executeRequest(request)
         if (code == 401 || code == 403) throw ESProException.SessionExpired
+        if (code in TRANSIENT_GATEWAY_CODES) {
+            throw ESProException.UnexpectedResponse(
+                "ESPro server is temporarily unavailable (HTTP $code gateway error)."
+            )
+        }
         if (code !in 200..299) {
             throw ESProException.UnexpectedResponse("HTTP $code from ESPro attendance API.")
         }
         ESProAttendanceParser.parseAttendanceRows(bodyText, referenceNowMillis)
     }
 
-    private fun executeRequest(request: Request): Pair<Int, String> {
-        val response = try {
-            httpClient.newCall(request).execute()
-        } catch (io: IOException) {
-            throw ESProException.NetworkFailure(io.localizedMessage ?: io.javaClass.simpleName)
+    private fun Request.Builder.applyCommonApiHeaders(
+        accessToken: String,
+        campusIds: String
+    ): Request.Builder {
+        if (accessToken.isNotEmpty()) {
+            header("Authorization", "Bearer $accessToken")
         }
-        response.use { res ->
-            return res.code to (res.body?.string().orEmpty())
+        val cleanCampus = campusIds.trim(',', ' ', '\t', '\r', '\n').ifEmpty { "2" }
+        return header("x_jwt_id", "1")
+            .header("__campus_ids", cleanCampus)
+            .header("x_jwt_type", "EMP")
+            .header("Accept", "application/json, text/plain, */*")
+            .header("Origin", "https://espro.christuniversity.in")
+            .header("Referer", PORTAL_URL)
+    }
+
+    private suspend fun executeRequest(request: Request): Pair<Int, String> {
+        val totalAttempts = 1 + retryDelaysMillis.size
+        for (attempt in 0 until totalAttempts) {
+            val response = try {
+                httpClient.newCall(request).execute()
+            } catch (io: IOException) {
+                if (attempt < retryDelaysMillis.size) {
+                    delay(retryDelaysMillis[attempt])
+                    continue
+                }
+                throw ESProException.NetworkFailure(io.localizedMessage ?: io.javaClass.simpleName)
+            }
+            val (code, bodyText) = response.use { res ->
+                res.code to (res.body?.string().orEmpty())
+            }
+            if (code in TRANSIENT_GATEWAY_CODES && attempt < retryDelaysMillis.size) {
+                delay(retryDelaysMillis[attempt])
+                continue
+            }
+            return code to bodyText
         }
+        throw ESProException.NetworkFailure("Exhausted retries contacting ESPro.")
     }
 
     companion object {
         const val PORTAL_URL = "https://espro.christuniversity.in/ERP/"
         const val API_BASE_URL = "https://espro.christuniversity.in:81/"
+        private val TRANSIENT_GATEWAY_CODES = setOf(502, 503, 504)
     }
 }

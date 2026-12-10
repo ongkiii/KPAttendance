@@ -1,7 +1,10 @@
+using System.Net;
+using System.Text;
 using KPAttendance.Core.Formatting;
 using KPAttendance.Core.Models;
 using KPAttendance.Core.Network;
 using KPAttendance.Core.PayPeriod;
+using KPAttendance.Core.Storage;
 using Xunit;
 
 namespace KPAttendance.Core.Tests;
@@ -178,5 +181,88 @@ public sealed class PayPeriodAndEsproTests
         var ex = Assert.Throws<EsproException>(() =>
             EsproAttendanceParser.ParseRefreshTokenResponse("""{"success":false,"message":"Session expired"}"""));
         Assert.Equal(EsproErrorKind.SessionExpired, ex.Kind);
+    }
+
+    private sealed class StubMessageHandler(
+        private readonly Func<HttpRequestMessage, HttpResponseMessage> _responder
+    ) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+            => Task.FromResult(_responder(request));
+    }
+
+    [Fact]
+    public async Task EsproRefreshAccessToken_AttachesHeadersAndRecoversFromTransient502()
+    {
+        var attempts = 0;
+        string? auth = null;
+        string? jwtId = null;
+        string? campus = null;
+        string? jwtType = null;
+
+        using var handler = new StubMessageHandler(req =>
+        {
+            attempts++;
+            auth = req.Headers.TryGetValues("Authorization", out var a) ? a.FirstOrDefault() : null;
+            jwtId = req.Headers.TryGetValues("x_jwt_id", out var j) ? j.FirstOrDefault() : null;
+            campus = req.Headers.TryGetValues("__campus_ids", out var c) ? c.FirstOrDefault() : null;
+            jwtType = req.Headers.TryGetValues("x_jwt_type", out var t) ? t.FirstOrDefault() : null;
+
+            var status = attempts < 3 ? HttpStatusCode.BadGateway : HttpStatusCode.OK;
+            var json = status == HttpStatusCode.OK
+                ? """{"token":"fresh.jwt.token","refreshToken":"fresh.rt"}"""
+                : "Bad Gateway";
+            return new HttpResponseMessage(status)
+            {
+                Content = new StringContent(json, Encoding.UTF8, "application/json")
+            };
+        });
+
+        using var client = new EsproClient(handler, [TimeSpan.FromMilliseconds(1), TimeSpan.FromMilliseconds(1)]);
+        var updated = await client.RefreshAccessTokenAsync(new EsproSession("old.jwt", "old.rt", "2,3"));
+
+        Assert.Equal(3, attempts);
+        Assert.Equal("Bearer old.jwt", auth);
+        Assert.Equal("1", jwtId);
+        Assert.Equal("2,3", campus);
+        Assert.Equal("EMP", jwtType);
+        Assert.Equal("fresh.jwt.token", updated.Token);
+        Assert.Equal("fresh.rt", updated.RefreshToken);
+    }
+
+    [Fact]
+    public async Task EsproRefreshAccessToken_MapsHttp400ToSessionExpired()
+    {
+        using var handler = new StubMessageHandler(_ => new HttpResponseMessage(HttpStatusCode.BadRequest)
+        {
+            Content = new StringContent("""{"errorCode":0,"errorMsg":"Sorry, something went wrong..","success":false}""", Encoding.UTF8, "application/json")
+        });
+
+        using var client = new EsproClient(handler, []);
+        var ex = await Assert.ThrowsAsync<EsproException>(() =>
+            client.RefreshAccessTokenAsync(new EsproSession("old.jwt", "expired.rt")));
+        Assert.Equal(EsproErrorKind.SessionExpired, ex.Kind);
+    }
+
+    [Fact]
+    public async Task EsproRefreshAccessToken_Persistent502PreservesSession()
+    {
+        var attempts = 0;
+        using var handler = new StubMessageHandler(_ =>
+        {
+            attempts++;
+            return new HttpResponseMessage(HttpStatusCode.BadGateway)
+            {
+                Content = new StringContent("Bad Gateway", Encoding.UTF8, "text/plain")
+            };
+        });
+
+        using var client = new EsproClient(handler, [TimeSpan.FromMilliseconds(1), TimeSpan.FromMilliseconds(1)]);
+        var ex = await Assert.ThrowsAsync<EsproException>(() =>
+            client.RefreshAccessTokenAsync(new EsproSession("old.jwt", "valid.rt")));
+        Assert.Equal(3, attempts);
+        Assert.Equal(EsproErrorKind.UnexpectedResponse, ex.Kind);
+        Assert.Contains("HTTP 502", ex.Message, StringComparison.Ordinal);
+        Assert.Contains("temporarily unavailable", ex.Message, StringComparison.Ordinal);
     }
 }

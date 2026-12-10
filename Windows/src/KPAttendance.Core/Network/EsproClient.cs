@@ -293,10 +293,18 @@ public sealed class EsproClient : IDisposable
 {
     public const string PortalUrl = "https://espro.christuniversity.in/ERP/";
     public static readonly Uri ApiBaseUri = new("https://espro.christuniversity.in:81/");
+    private static readonly TimeSpan[] DefaultRetryDelays =
+    [
+        TimeSpan.FromMilliseconds(400),
+        TimeSpan.FromMilliseconds(1200)
+    ];
 
     private readonly HttpClient _http;
+    private readonly IReadOnlyList<TimeSpan> _retryDelays;
+    private readonly SemaphoreSlim _refreshLock = new(1, 1);
+    private (string Token, string RefreshToken, EsproSession Refreshed, DateTimeOffset At)? _lastRefreshed;
 
-    public EsproClient(HttpMessageHandler? customHandler = null)
+    public EsproClient(HttpMessageHandler? customHandler = null, IReadOnlyList<TimeSpan>? retryDelays = null)
     {
         var handler = customHandler ?? new HttpClientHandler
         {
@@ -309,6 +317,7 @@ public sealed class EsproClient : IDisposable
             BaseAddress = ApiBaseUri,
             Timeout = TimeSpan.FromSeconds(30)
         };
+        _retryDelays = retryDelays ?? DefaultRetryDelays;
     }
 
     public async Task<EsproSession> RefreshAccessTokenAsync(EsproSession session, CancellationToken ct = default)
@@ -318,35 +327,63 @@ public sealed class EsproClient : IDisposable
         {
             throw new EsproException(EsproErrorKind.SessionExpired, "ESPro backup session expired.");
         }
+        var accessToken = session.Token.Trim();
 
-        using var req = new HttpRequestMessage(HttpMethod.Post, "Public/Security/refresh");
-        req.Headers.TryAddWithoutValidation("Accept", "application/json, text/plain, */*");
-        req.Headers.TryAddWithoutValidation("Origin", "https://espro.christuniversity.in");
-        req.Headers.TryAddWithoutValidation("Referer", PortalUrl);
-        req.Content = new StringContent(
-            JsonSerializer.Serialize(new { refreshToken }),
-            Encoding.UTF8,
-            "application/json");
-
-        var (body, status) = await PerformRequestAsync(req, ct);
-        if (status is 401 or 403)
+        await _refreshLock.WaitAsync(ct);
+        try
         {
-            throw new EsproException(EsproErrorKind.SessionExpired, "ESPro backup session expired.");
+            if (_lastRefreshed is { } cached &&
+                cached.Token == accessToken &&
+                cached.RefreshToken == refreshToken &&
+                (IstTime.Now - cached.At) < TimeSpan.FromSeconds(60))
+            {
+                return cached.Refreshed;
+            }
+
+            var (body, status) = await PerformRequestAsync(
+                () =>
+                {
+                    var req = new HttpRequestMessage(HttpMethod.Post, "Public/Security/refresh");
+                    ApplyCommonApiHeaders(req, accessToken, session.CampusIds);
+                    req.Content = new StringContent(
+                        JsonSerializer.Serialize(new { refreshToken }),
+                        Encoding.UTF8,
+                        "application/json");
+                    return req;
+                },
+                ct);
+
+            if (status is 400 or 401 or 403)
+            {
+                throw new EsproException(EsproErrorKind.SessionExpired, "ESPro backup session expired.");
+            }
+            if (IsTransientGatewayStatus(status))
+            {
+                throw new EsproException(
+                    EsproErrorKind.UnexpectedResponse,
+                    $"ESPro server is temporarily unavailable (HTTP {status} gateway error while refreshing ESPro session).");
+            }
+            if (status is < 200 or > 299)
+            {
+                throw new EsproException(
+                    EsproErrorKind.UnexpectedResponse,
+                    $"HTTP {status} while refreshing ESPro session.");
+            }
+
+            var (newToken, nextRefresh) = EsproAttendanceParser.ParseRefreshTokenResponse(body);
+            var updated = session with
+            {
+                Token = newToken,
+                RefreshToken = nextRefresh ?? session.RefreshToken,
+                CapturedAt = IstTime.Now
+            };
+            _lastRefreshed = (accessToken, refreshToken, updated, IstTime.Now);
+            return updated;
         }
-        if (status is < 200 or > 299)
+        finally
         {
-            throw new EsproException(
-                EsproErrorKind.UnexpectedResponse,
-                $"HTTP {status} while refreshing ESPro session.");
+            _refreshLock.Release();
         }
-
-        var (newToken, nextRefresh) = EsproAttendanceParser.ParseRefreshTokenResponse(body);
-        return session with
-        {
-            Token = newToken,
-            RefreshToken = nextRefresh ?? session.RefreshToken,
-            CapturedAt = IstTime.Now
-        };
     }
 
     public async Task<(List<AttendanceDay> Days, EsproSession UpdatedSession)> FetchDurationAsync(
@@ -501,29 +538,33 @@ public sealed class EsproClient : IDisposable
         DateTimeOffset? referenceNow,
         CancellationToken ct)
     {
-        if (string.IsNullOrWhiteSpace(session.Token))
+        var accessToken = session.Token.Trim();
+        if (string.IsNullOrEmpty(accessToken))
         {
             throw new EsproException(EsproErrorKind.SessionExpired, "ESPro backup session expired.");
         }
 
-        using var req = new HttpRequestMessage(
-            HttpMethod.Post,
-            $"Protected/KPServiceNew/rest/getEmpAttendance?duration={duration.QueryValue()}");
+        var (body, status) = await PerformRequestAsync(
+            () =>
+            {
+                var req = new HttpRequestMessage(
+                    HttpMethod.Post,
+                    $"Protected/KPServiceNew/rest/getEmpAttendance?duration={duration.QueryValue()}");
+                ApplyCommonApiHeaders(req, accessToken, session.CampusIds);
+                req.Content = new StringContent("{}", Encoding.UTF8, "application/json");
+                return req;
+            },
+            ct);
 
-        var cleanCampus = session.CampusIds.Trim(',', ' ', '\t', '\r', '\n');
-        req.Headers.TryAddWithoutValidation("Authorization", $"Bearer {session.Token}");
-        req.Headers.TryAddWithoutValidation("x_jwt_id", "1");
-        req.Headers.TryAddWithoutValidation("__campus_ids", string.IsNullOrEmpty(cleanCampus) ? "2" : cleanCampus);
-        req.Headers.TryAddWithoutValidation("x_jwt_type", "EMP");
-        req.Headers.TryAddWithoutValidation("Accept", "application/json, text/plain, */*");
-        req.Headers.TryAddWithoutValidation("Origin", "https://espro.christuniversity.in");
-        req.Headers.TryAddWithoutValidation("Referer", PortalUrl);
-        req.Content = new StringContent("{}", Encoding.UTF8, "application/json");
-
-        var (body, status) = await PerformRequestAsync(req, ct);
         if (status is 401 or 403)
         {
             throw new EsproException(EsproErrorKind.SessionExpired, "ESPro backup session expired.");
+        }
+        if (IsTransientGatewayStatus(status))
+        {
+            throw new EsproException(
+                EsproErrorKind.UnexpectedResponse,
+                $"ESPro server is temporarily unavailable (HTTP {status} gateway error).");
         }
         if (status is < 200 or > 299)
         {
@@ -535,28 +576,78 @@ public sealed class EsproClient : IDisposable
         return EsproAttendanceParser.ParseAttendanceRows(body, referenceNow);
     }
 
-    private async Task<(string Body, int StatusCode)> PerformRequestAsync(HttpRequestMessage req, CancellationToken ct)
-    {
-        HttpResponseMessage res;
-        try
-        {
-            res = await _http.SendAsync(req, ct);
-        }
-        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
-        {
-            throw new EsproException(EsproErrorKind.NetworkFailure, "ESPro network error: Request timed out.");
-        }
-        catch (Exception ex) when (ex is not EsproException)
-        {
-            throw new EsproException(EsproErrorKind.NetworkFailure, $"ESPro network error: {ex.Message}", ex);
-        }
+    private static bool IsTransientGatewayStatus(int status) => status is 502 or 503 or 504;
 
-        using (res)
+    private static void ApplyCommonApiHeaders(HttpRequestMessage req, string accessToken, string campusIds)
+    {
+        if (!string.IsNullOrEmpty(accessToken))
         {
-            var body = await res.Content.ReadAsStringAsync(ct);
-            return (body, (int)res.StatusCode);
+            req.Headers.TryAddWithoutValidation("Authorization", $"Bearer {accessToken}");
         }
+        var cleanCampus = campusIds.Trim(',', ' ', '\t', '\r', '\n');
+        req.Headers.TryAddWithoutValidation("x_jwt_id", "1");
+        req.Headers.TryAddWithoutValidation("__campus_ids", string.IsNullOrEmpty(cleanCampus) ? "2" : cleanCampus);
+        req.Headers.TryAddWithoutValidation("x_jwt_type", "EMP");
+        req.Headers.TryAddWithoutValidation("Accept", "application/json, text/plain, */*");
+        req.Headers.TryAddWithoutValidation("Origin", "https://espro.christuniversity.in");
+        req.Headers.TryAddWithoutValidation("Referer", PortalUrl);
     }
 
-    public void Dispose() => _http.Dispose();
+    private async Task<(string Body, int StatusCode)> PerformRequestAsync(
+        Func<HttpRequestMessage> buildRequest,
+        CancellationToken ct)
+    {
+        var totalAttempts = 1 + _retryDelays.Count;
+        for (var attempt = 0; attempt < totalAttempts; attempt++)
+        {
+            using var req = buildRequest();
+            HttpResponseMessage res;
+            try
+            {
+                res = await _http.SendAsync(req, ct);
+            }
+            catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+            {
+                if (attempt < _retryDelays.Count)
+                {
+                    await Task.Delay(_retryDelays[attempt], ct);
+                    continue;
+                }
+                throw new EsproException(EsproErrorKind.NetworkFailure, "ESPro network error: Request timed out.");
+            }
+            catch (HttpRequestException ex)
+            {
+                if (attempt < _retryDelays.Count)
+                {
+                    await Task.Delay(_retryDelays[attempt], ct);
+                    continue;
+                }
+                throw new EsproException(EsproErrorKind.NetworkFailure, $"ESPro network error: {ex.Message}", ex);
+            }
+            catch (Exception ex) when (ex is not EsproException)
+            {
+                throw new EsproException(EsproErrorKind.NetworkFailure, $"ESPro network error: {ex.Message}", ex);
+            }
+
+            using (res)
+            {
+                var status = (int)res.StatusCode;
+                var body = await res.Content.ReadAsStringAsync(ct);
+                if (IsTransientGatewayStatus(status) && attempt < _retryDelays.Count)
+                {
+                    await Task.Delay(_retryDelays[attempt], ct);
+                    continue;
+                }
+                return (body, status);
+            }
+        }
+
+        throw new EsproException(EsproErrorKind.NetworkFailure, "ESPro network error: Exhausted retries.");
+    }
+
+    public void Dispose()
+    {
+        _refreshLock.Dispose();
+        _http.Dispose();
+    }
 }
