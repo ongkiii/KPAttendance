@@ -184,11 +184,11 @@ public sealed class PayPeriodAndEsproTests
     }
 
     private sealed class StubMessageHandler(
-        private readonly Func<HttpRequestMessage, HttpResponseMessage> _responder
+        Func<HttpRequestMessage, HttpResponseMessage> responder
     ) : HttpMessageHandler
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
-            => Task.FromResult(_responder(request));
+            => Task.FromResult(responder(request));
     }
 
     [Fact]
