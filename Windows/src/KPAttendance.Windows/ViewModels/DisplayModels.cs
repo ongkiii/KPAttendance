@@ -51,6 +51,7 @@ public static class UiPalette
 }
 
 public sealed record DayRowItem(
+    AttendanceDay SourceDay,
     string DateString,
     string ShortDate,
     string FullDate,
@@ -61,7 +62,14 @@ public sealed record DayRowItem(
     string StatusLabel,
     Brush StatusBrush,
     Brush StatusBgBrush,
-    Brush BalanceBrush);
+    Brush BalanceBrush,
+    bool CanSelectMode,
+    bool IsSaturday,
+    DayScheduleMode CurrentMode,
+    string ModeChipText,
+    bool IsFullDaySaturday,
+    string SatDefaultMenuLabel,
+    string SatFullDayMenuLabel);
 
 public sealed record DailyHoursBarItem(
     string ShortDate,

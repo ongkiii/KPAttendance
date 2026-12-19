@@ -240,6 +240,25 @@ public actor KnowledgeProClient {
                 referenceNow: Date()
             )
             self.setAttendanceSessionPrimed()
+
+            if AttendanceHTMLParser.needsWorkDiaryOutTimeBackfill(snapshot: snapshot, referenceNow: Date()) {
+                do {
+                    let wdURL = URL(
+                        string: "employeeWorkDiary.do?method=initEmployeeWorkDiary&menuName=Work%20Diary&menuId=782&flag=false&otpRequired=null&otpInstance=null",
+                        relativeTo: Self.baseURL
+                    )!
+                    let wdHTML = try await self.performGET(url: wdURL)
+                    let diaryEntries = try AttendanceHTMLParser.parseWorkDiaryPunchTimes(html: wdHTML)
+                    return AttendanceHTMLParser.mergeWorkDiaryPunchTimes(
+                        snapshot: snapshot,
+                        diaryTimesByDate: diaryEntries
+                    )
+                } catch AttendanceParseError.sessionExpired {
+                    throw AttendanceParseError.sessionExpired
+                } catch {
+                    return snapshot
+                }
+            }
             return snapshot
         }
     }

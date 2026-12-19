@@ -46,13 +46,22 @@ class AppPreferencesStore(context: Context) {
     private val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
     private val json = Json { ignoreUnknownKeys = true }
 
-    fun loadPolicy(): SchedulePolicy = SchedulePolicy(
-        weekdayTargetSeconds = prefs.getFloat(KEY_WEEKDAY_SEC, 7 * 3600f).toDouble(),
-        saturdayTargetSeconds = prefs.getFloat(KEY_SAT_SEC, 4 * 3600f).toDouble(),
-        halfDayTargetSeconds = prefs.getFloat(KEY_HALFDAY_SEC, 4 * 3600f).toDouble(),
-        enforceMorningStartFloor = prefs.getBoolean(KEY_ENFORCE_FLOOR, true),
-        winterTimingsEnabled = prefs.getBoolean(KEY_WINTER_TIMINGS, true)
-    )
+    fun loadPolicy(): SchedulePolicy {
+        val morningStart = prefs.getInt(KEY_MORNING_START_MIN, 7 * 60 + 45).coerceIn(300, 720)
+        val rawCutoff = prefs.getInt(KEY_MORNING_CUTOFF_MIN, 9 * 60 + 15).coerceIn(300, 840)
+        val morningCutoff = maxOf(morningStart, rawCutoff)
+        val afternoonStart = prefs.getInt(KEY_AFTERNOON_START_MIN, 12 * 60 + 15).coerceIn(600, 1080)
+        return SchedulePolicy(
+            weekdayTargetSeconds = prefs.getFloat(KEY_WEEKDAY_SEC, 7 * 3600f).toDouble(),
+            saturdayTargetSeconds = prefs.getFloat(KEY_SAT_SEC, 4 * 3600f).toDouble(),
+            halfDayTargetSeconds = prefs.getFloat(KEY_HALFDAY_SEC, 4 * 3600f).toDouble(),
+            enforceMorningStartFloor = prefs.getBoolean(KEY_ENFORCE_FLOOR, true),
+            winterTimingsEnabled = prefs.getBoolean(KEY_WINTER_TIMINGS, false),
+            morningStartMinutesFromMidnight = morningStart,
+            morningCutoffMinutesFromMidnight = morningCutoff,
+            afternoonStartMinutesFromMidnight = afternoonStart
+        )
+    }
 
     fun savePolicy(policy: SchedulePolicy) {
         prefs.edit()
@@ -61,6 +70,9 @@ class AppPreferencesStore(context: Context) {
             .putFloat(KEY_HALFDAY_SEC, policy.halfDayTargetSeconds.toFloat())
             .putBoolean(KEY_ENFORCE_FLOOR, policy.enforceMorningStartFloor)
             .putBoolean(KEY_WINTER_TIMINGS, policy.winterTimingsEnabled)
+            .putInt(KEY_MORNING_START_MIN, policy.morningStartMinutesFromMidnight)
+            .putInt(KEY_MORNING_CUTOFF_MIN, policy.morningCutoffMinutesFromMidnight)
+            .putInt(KEY_AFTERNOON_START_MIN, policy.afternoonStartMinutesFromMidnight)
             .apply()
     }
 
@@ -163,6 +175,9 @@ class AppPreferencesStore(context: Context) {
         private const val KEY_HALFDAY_SEC = "kp.policy.halfDayTargetSeconds"
         private const val KEY_ENFORCE_FLOOR = "kp.policy.enforceMorningStartFloor"
         private const val KEY_WINTER_TIMINGS = "kp.policy.winterTimingsEnabled"
+        private const val KEY_MORNING_START_MIN = "kp.policy.morningStartMinutes"
+        private const val KEY_MORNING_CUTOFF_MIN = "kp.policy.morningCutoffMinutes"
+        private const val KEY_AFTERNOON_START_MIN = "kp.policy.afternoonStartMinutes"
         private const val KEY_DAY_MODE_OVERRIDES = "kp.policy.dayModeOverrides"
         private const val KEY_REFRESH_MINUTES = "kp.settings.autoRefreshMinutes"
         private const val KEY_NOTIFICATIONS = "kp.settings.notificationsEnabled"

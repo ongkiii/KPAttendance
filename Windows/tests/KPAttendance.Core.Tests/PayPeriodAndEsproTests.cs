@@ -265,4 +265,38 @@ public sealed class PayPeriodAndEsproTests
         Assert.Contains("HTTP 502", ex.Message, StringComparison.Ordinal);
         Assert.Contains("temporarily unavailable", ex.Message, StringComparison.Ordinal);
     }
+
+    [Fact]
+    public void SaturdayConvertedToFullDay_Requires7hAndUpdatesTargetOut()
+    {
+        var policy = SchedulePolicy.Default;
+        var dec19 = IstTime.MakeIst(2026, 12, 19, 0, 0, 0);
+        var inTime = IstTime.MakeIst(2026, 12, 19, 9, 10, 0);
+        var checkTime = IstTime.MakeIst(2026, 12, 19, 15, 30, 0);
+
+        Assert.True(policy.IsSaturday(dec19));
+        Assert.Equal(4 * 3600, policy.TargetSeconds(dec19, DayScheduleMode.Standard));
+        Assert.Equal(7 * 3600, policy.TargetSeconds(dec19, DayScheduleMode.FullDay));
+        Assert.Equal([DayScheduleMode.Standard, DayScheduleMode.FullDay], policy.AvailableModes(dec19));
+        Assert.Equal(DayScheduleMode.FullDay, policy.ResolvedMode(DayScheduleMode.FullDay, dec19));
+        Assert.Equal(DayScheduleMode.Standard, policy.ResolvedMode(DayScheduleMode.ForenoonHalfDay, dec19));
+
+        var satDay = new AttendanceDay(
+            "19-12-2026",
+            dec19,
+            "09:10:00",
+            "-",
+            "",
+            "-",
+            inTime,
+            null,
+            null,
+            null,
+            AttendanceStatus.InProgress);
+
+        Assert.True(satDay.MeetsTarget(policy, DayScheduleMode.Standard, checkTime));
+        Assert.False(satDay.MeetsTarget(policy, DayScheduleMode.FullDay, checkTime));
+        Assert.Equal(IstTime.MakeIst(2026, 12, 19, 16, 10, 0), satDay.TargetPunchOutDate(policy, DayScheduleMode.FullDay));
+        Assert.Equal(-(40 * 60), satDay.DeltaSeconds(policy, DayScheduleMode.FullDay, checkTime));
+    }
 }

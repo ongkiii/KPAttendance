@@ -68,7 +68,10 @@ struct AttendanceLogTabView: View {
                                 day: day,
                                 policy: store.policy,
                                 mode: store.mode(for: day),
-                                now: store.now
+                                now: store.now,
+                                onSelectMode: { newMode in
+                                    store.setMode(newMode, for: day)
+                                }
                             )
                         }
                     }
@@ -128,6 +131,7 @@ struct AttendanceLogTabView: View {
                 .frame(width: 70, alignment: .trailing)
             Text("Status")
                 .frame(width: 80, alignment: .trailing)
+            Spacer().frame(width: 24)
         }
         .font(.caption.weight(.semibold))
         .foregroundStyle(.secondary)

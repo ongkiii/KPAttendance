@@ -271,6 +271,7 @@ private fun MainTabScaffold(
                     state = state,
                     onStepMonth = onStepMonth,
                     onRefresh = onRefreshAll,
+                    onSetDayMode = onSetDayMode,
                     onExportCsv = onExportCsv
                 )
                 3 -> AnalyticsScreen(state = state)

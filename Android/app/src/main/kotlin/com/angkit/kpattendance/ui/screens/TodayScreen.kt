@@ -127,11 +127,12 @@ fun TodayScreen(
                 }
 
                 if (!state.errorMessage.isNullOrEmpty()) {
+                    val esproFailed = state.errorMessage.contains("espro", ignoreCase = true)
                     ErrorRetryBanner(
                         error = state.errorMessage,
                         retryCountdownSeconds = state.retryCountdownSeconds,
-                        showESProAction = !state.hasESProBackupSession || state.esproNeedsReauthentication,
-                        esproNeedsReauth = state.esproNeedsReauthentication,
+                        showESProAction = !state.hasESProBackupSession || state.esproNeedsReauthentication || esproFailed,
+                        esproNeedsReauth = state.esproNeedsReauthentication || (state.hasESProBackupSession && esproFailed),
                         onRetry = onRefresh,
                         onConnectESPro = onOpenESProSignIn
                     )
@@ -230,7 +231,11 @@ private fun TodayHeroCard(
                     )
                     Text(
                         text = if (isSat) {
-                            "Saturday • Min ${TimeFormatting.hoursMinutes(target)}"
+                            if (todayMode == DayScheduleMode.FULL_DAY) {
+                                "Saturday Full Day • Min ${TimeFormatting.hoursMinutes(target)}"
+                            } else {
+                                "Saturday • Min ${TimeFormatting.hoursMinutes(target)}"
+                            }
                         } else {
                             "${todayMode.shortLabel} • Min ${TimeFormatting.hoursMinutes(target)}"
                         },
@@ -324,17 +329,17 @@ private fun TodayHeroCard(
                 }
             }
 
-            if (!isSat && !isSun && today.inMillis != null) {
+            val selectableModes = state.policy.availableModes(today.dateMillis)
+            if (selectableModes.isNotEmpty() && today.inMillis != null) {
                 SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                    val modes = DayScheduleMode.entries
-                    modes.forEachIndexed { index, mode ->
+                    selectableModes.forEachIndexed { index, mode ->
                         SegmentedButton(
-                            shape = SegmentedButtonDefaults.itemShape(index = index, count = modes.size),
+                            shape = SegmentedButtonDefaults.itemShape(index = index, count = selectableModes.size),
                             selected = todayMode == mode,
                             onClick = { onSetDayMode(today, mode) },
                             label = {
                                 Text(
-                                    text = mode.shortLabel,
+                                    text = mode.labelFor(today.dateMillis, state.policy),
                                     style = MaterialTheme.typography.labelSmall,
                                     maxLines = 1
                                 )

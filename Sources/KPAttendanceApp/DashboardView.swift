@@ -263,7 +263,7 @@ private struct AttendanceRulesSheet: View {
                 Spacer()
                 Toggle(isOn: $policy.winterTimingsEnabled) {
                     Label(
-                        policy.winterTimingsEnabled ? "Winter (+1h)" : "Regular",
+                        policy.winterTimingsEnabled ? "Winter (+1h • NCR)" : "Regular",
                         systemImage: policy.winterTimingsEnabled ? "snowflake" : "sun.max"
                     )
                     .font(.caption.weight(.semibold))
@@ -275,40 +275,36 @@ private struct AttendanceRulesSheet: View {
             }
 
             Text(policy.winterTimingsEnabled
-                 ? "Winter Timings Active (+1 hr, effective 01 Dec 2026 — Christ University Delhi NCR):"
-                 : "Regular Timings Active (Christ University Faculty Attendance Rules):")
+                 ? "Winter Timings Active (+1 hr — Christ University Delhi NCR campus only):"
+                 : "Configured Campus Timings (customisable per campus in Settings):")
                 .font(.caption)
                 .foregroundStyle(.secondary)
+
+            let fullDur = TimeFormatting.hms(policy.weekdayTargetSeconds)
+            let halfDur = TimeFormatting.hms(policy.halfDayTargetSeconds)
+            let satDur = TimeFormatting.hms(policy.saturdayTargetSeconds)
 
             VStack(alignment: .leading, spacing: 12) {
                 RuleRow(
                     title: "Full-Day Presence (Mon–Fri)",
-                    detail: policy.winterTimingsEnabled
-                        ? "07:00:00 hours on campus. Winter Sign-In: 08:45 AM – 10:15 AM, Sign-Out: 03:45 PM – 05:15 PM (counting starts at 08:45 AM)."
-                        : "07:00:00 hours on campus. Regular Sign-In: 07:45 AM – 09:15 AM, Sign-Out: 02:45 PM – 04:15 PM (counting starts at 07:45 AM)."
+                    detail: "\(fullDur) hours on campus. Sign-In: \(policy.morningStartDisplay) – \(policy.morningCutoffDisplay), Sign-Out: \(policy.fullDayOutWindowDisplay) (counting starts at \(policy.morningStartDisplay))."
                 )
                 RuleRow(
                     title: "Forenoon Present (Afternoon Leave / Half-Day)",
-                    detail: policy.winterTimingsEnabled
-                        ? "Sign-in window 08:45 AM – 10:15 AM (counting starts at 08:45 AM). Requires 04:00:00 hours on campus."
-                        : "Sign-in window 07:45 AM – 09:15 AM (counting starts at 07:45 AM). Requires 04:00:00 hours on campus."
+                    detail: "Sign-in window \(policy.morningStartDisplay) – \(policy.morningCutoffDisplay) (counting starts at \(policy.morningStartDisplay)). Requires \(halfDur) hours on campus."
                 )
                 RuleRow(
                     title: "Afternoon Present (Forenoon Leave / Half-Day)",
-                    detail: policy.winterTimingsEnabled
-                        ? "Sign in before 13:15 (1:15 PM) and log 04:00:00 hours. Afternoon working hours begin counting at 1:15 PM."
-                        : "Sign in before 12:15 PM and log 04:00:00 hours. Afternoon working hours begin counting at 12:15 PM."
+                    detail: "Sign in before \(policy.afternoonStartDisplay) and log \(halfDur) hours. Afternoon working hours begin counting at \(policy.afternoonStartDisplay)."
                 )
                 RuleRow(
                     title: "Saturday (Half-Day Forenoon)",
-                    detail: policy.winterTimingsEnabled
-                        ? "Winter Sign-In: 08:45 AM – 10:15 AM (counting starts at 08:45 AM) and complete 04:00:00 hours."
-                        : "Regular Sign-In before 09:15 AM (counting starts at 07:45 AM) and complete 04:00:00 hours."
+                    detail: "Sign-In before \(policy.morningCutoffDisplay) (counting starts at \(policy.morningStartDisplay)) and complete \(satDur) hours (or switch to Full Day in Logs)."
                 )
             }
             .surfaceCard(cornerRadius: 12, padding: 14)
 
-            Text("Tip: Toggle Winter (+1h) anytime from Today's card, the Menu Bar popover, or Settings. Switch Weekday mode between Full Day, Forenoon (4h), and Afternoon (4h) when taking half-day leave.")
+            Text("Tip: Update campus punch-in timings or toggle Christ NCR Winter (+1h) anytime in Settings. Switch Weekday mode between Full Day, Forenoon (4h), and Afternoon (4h) when taking half-day leave.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
         }

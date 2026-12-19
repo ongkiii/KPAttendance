@@ -120,15 +120,16 @@ public sealed class AttendanceParserAndPolicyTests
         Assert.Equal(1796440500000L, today.PunchInMillis);
         Assert.True(Math.Abs(today.WorkedDurationSeconds(now) - (3 * 3600 + 15 * 60)) < 1);
 
+        var ncrWinterPolicy = new SchedulePolicy(WinterTimingsEnabled: true);
         var expectedTargetOut = IstTime.MakeIst(2026, 12, 5, 12, 45, 0);
-        Assert.Equal(expectedTargetOut, today.TargetPunchOutDate(SchedulePolicy.Default));
-        Assert.False(today.MeetsTarget(SchedulePolicy.Default, DayScheduleMode.Standard, now));
+        Assert.Equal(expectedTargetOut, today.TargetPunchOutDate(ncrWinterPolicy));
+        Assert.False(today.MeetsTarget(ncrWinterPolicy, DayScheduleMode.Standard, now));
 
         var friday = snapshot.Days[1];
         Assert.Equal(AttendanceStatusKind.Present, friday.Status.Kind);
         Assert.Equal(7 * 3600 + 20 * 60, friday.WorkedDurationSeconds(now));
-        Assert.True(friday.MeetsTarget(SchedulePolicy.Default, DayScheduleMode.Standard, now));
-        Assert.True(Math.Abs((friday.DeltaSeconds(SchedulePolicy.Default, DayScheduleMode.Standard, now) ?? 0) - 20 * 60) < 1);
+        Assert.True(friday.MeetsTarget(ncrWinterPolicy, DayScheduleMode.Standard, now));
+        Assert.True(Math.Abs((friday.DeltaSeconds(ncrWinterPolicy, DayScheduleMode.Standard, now) ?? 0) - 20 * 60) < 1);
     }
 
     [Fact]
@@ -285,5 +286,117 @@ public sealed class AttendanceParserAndPolicyTests
         var conflict = new KnowledgeProException(KnowledgeProErrorKind.AlreadyLoggedInElsewhere, "Active elsewhere");
         Assert.False(conflict.IsRetryableNetworkError);
         Assert.True(conflict.IsAuthBlocker);
+    }
+
+    [Fact]
+    public void CustomCampusTimings_AndOptionalNcrWinterShift()
+    {
+        Assert.False(SchedulePolicy.Default.WinterTimingsEnabled);
+        Assert.Equal("7:45 AM", SchedulePolicy.Default.MorningStartDisplay);
+        Assert.Equal("2:45 PM – 4:15 PM", SchedulePolicy.Default.FullDayOutWindowDisplay);
+
+        var campusPolicy = new SchedulePolicy(
+            WinterTimingsEnabled: false,
+            MorningStartMinutesFromMidnight: 8 * 60 + 30,
+            MorningCutoffMinutesFromMidnight: 9 * 60 + 30,
+            AfternoonStartMinutesFromMidnight: 13 * 60);
+
+        Assert.Equal("8:30 AM", campusPolicy.MorningStartDisplay);
+        Assert.Equal("9:30 AM", campusPolicy.MorningCutoffDisplay);
+        Assert.Equal("1:00 PM", campusPolicy.AfternoonStartDisplay);
+        Assert.Equal("3:30 PM – 4:30 PM", campusPolicy.FullDayOutWindowDisplay);
+
+        var monDate = IstTime.MakeIst(2026, 12, 14);
+        var earlyDay = new AttendanceDay(
+            "14-12-2026",
+            monDate,
+            "08:10:00",
+            "-",
+            "",
+            "-",
+            IstTime.MakeIst(2026, 12, 14, 8, 10, 0),
+            null,
+            null,
+            null,
+            AttendanceStatus.InProgress);
+
+        Assert.True(earlyDay.IsClampedToCountingFloor(campusPolicy));
+        Assert.Equal(IstTime.MakeIst(2026, 12, 14, 8, 30, 0), earlyDay.EffectiveCountingStartDate(campusPolicy));
+        Assert.Equal(IstTime.MakeIst(2026, 12, 14, 15, 30, 0), earlyDay.TargetPunchOutDate(campusPolicy));
+
+        var ncrWinter = campusPolicy with { WinterTimingsEnabled = true };
+        Assert.Equal("9:30 AM", ncrWinter.MorningStartDisplay);
+        Assert.Equal("10:30 AM", ncrWinter.MorningCutoffDisplay);
+        Assert.Equal("2:00 PM", ncrWinter.AfternoonStartDisplay);
+
+        Assert.True(TimeFormatting.TryParseTimeMinutes("8:30 AM", out int parsedAm) && parsedAm == 8 * 60 + 30);
+        Assert.True(TimeFormatting.TryParseTimeMinutes("13:15", out int parsed24) && parsed24 == 13 * 60 + 15);
+    }
+
+    [Fact]
+    public void WorkDiary_BackfillsMissingSaturdayOutTimeWhenAttendanceTableShowsDash()
+    {
+        var now = IstTime.MakeIst(2026, 12, 19, 20, 30, 0);
+        const string attnHtml = """
+            <html><body>
+            <table width="100%">
+              <tr><td>Employee Id</td><td>1000001</td><td>Employee Name</td><td>DEMO FACULTY</td><td>Employee Code</td><td></td></tr>
+            </table>
+            <input type="hidden" id="presentTime" value="1797692400000">
+            <table width="100%">
+              <tbody>
+                <tr><td>Attendance Date</td><td>In Time</td><td>Out Time</td><td>Total Hours:</td><td>Attendance Status:</td></tr>
+                <tr>
+                  <input type="hidden" name="punchInTimeMilliSec" value="1797651540000">
+                  <td>19-12-2026</td><td>09:09:00</td><td>-</td><td></td><td>-</td>
+                </tr>
+              </tbody>
+            </table>
+            </body></html>
+            """;
+
+        const string workDiaryHtml = """
+            <html><body>
+            <form name="employeeWorkDiaryForm">
+              <table><tr>
+                <!-- <td id="satTd"><div id="saturdayDate">19/12/2026</div></td> -->
+                <td style="border: 1px solid;" id=satTd class=workDiaryDay>
+                  <div>In &nbsp;&nbsp;&nbsp;:&nbsp;09:09 AM</div>
+                  <div id=saturdayDate>19/12/2026</div>
+                  <div id=saturday>Saturday</div>
+                  <div>Out :&nbsp;05:11 PM</div>
+                </td>
+                <td id=sunTd><div id=sundayDate>20/12/2026</div><div>Sunday</div></td>
+              </tr></table>
+            </form>
+            </body></html>
+            """;
+
+        var rawSnap = AttendanceHtmlParser.ParseAttendancePage(attnHtml, 2026, 12, now);
+        Assert.Equal(AttendanceStatusKind.InProgress, rawSnap.Days[0].Status.Kind);
+        Assert.True(AttendanceHtmlParser.NeedsWorkDiaryOutTimeBackfill(rawSnap, now));
+
+        var diaryEntries = AttendanceHtmlParser.ParseWorkDiaryPunchTimes(workDiaryHtml);
+        var expectedOut = IstTime.MakeIst(2026, 12, 19, 17, 11, 0);
+        Assert.Equal(expectedOut, diaryEntries["19-12-2026"].OutDate);
+
+        var merged = AttendanceHtmlParser.MergeWorkDiaryPunchTimes(rawSnap, diaryEntries);
+        var sat = merged.Days[0];
+        Assert.Equal(AttendanceStatusKind.Present, sat.Status.Kind);
+        Assert.Equal("17:11:00", sat.OutTimeText);
+        Assert.Equal(expectedOut, sat.OutDate);
+        Assert.Equal(8 * 3600 + 2 * 60, sat.WorkedDurationSeconds(now, SchedulePolicy.Default));
+        Assert.False(AttendanceHtmlParser.NeedsWorkDiaryOutTimeBackfill(merged, now));
+
+        const string inOnlyHtml = """
+            <html><body><table><tr>
+              <td id=satTd><div>In : 09:09 AM</div><div id=saturdayDate>19/12/2026</div><div>Saturday</div></td>
+            </tr></table></body></html>
+            """;
+        var stillOpen = AttendanceHtmlParser.MergeWorkDiaryPunchTimes(
+            rawSnap,
+            AttendanceHtmlParser.ParseWorkDiaryPunchTimes(inOnlyHtml));
+        Assert.Equal(AttendanceStatusKind.InProgress, stillOpen.Days[0].Status.Kind);
+        Assert.Null(stillOpen.Days[0].OutDate);
     }
 }

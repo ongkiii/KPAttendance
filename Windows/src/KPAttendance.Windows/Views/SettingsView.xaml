@@ -35,7 +35,7 @@
                         <TextBlock Text="Half-Day Minimum (Forenoon / Afternoon Leave)" FontSize="13.5" VerticalAlignment="Center" />
                     </DockPanel>
 
-                    <CheckBox Content="Winter Timings (+1 hr operational shift)"
+                    <CheckBox Content="Winter Timings (+1 hr • Christ NCR campus only)"
                               IsChecked="{Binding WinterTimingsEnabled}"
                               Style="{StaticResource SwitchCheckBoxStyle}"
                               Margin="0,4,0,4" />
@@ -55,7 +55,48 @@
                                TextWrapping="Wrap"
                                Margin="48,0,0,12" />
 
-                    <Button Content="Reset to Defaults (7h Mon–Fri, 4h Sat/Half-Day, Winter +1h)"
+                    <TextBlock Text="Campus Punch-In &amp; Shift Timings (Base IST)" FontSize="14" FontWeight="SemiBold" Margin="0,4,0,8" />
+
+                    <DockPanel Margin="0,0,0,8">
+                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                            <Button Content="−" Style="{StaticResource SecondaryButtonStyle}" Padding="8,2" Click="OnMorningStartMinus" />
+                            <TextBox Text="{Binding BaseMorningStartDisplay, UpdateSourceTrigger=LostFocus}"
+                                     FontWeight="SemiBold" Width="80" TextAlignment="Center" VerticalAlignment="Center" Margin="4,0"
+                                     KeyDown="OnTimeBoxKeyDown" />
+                            <Button Content="+" Style="{StaticResource SecondaryButtonStyle}" Padding="8,2" Click="OnMorningStartPlus" />
+                        </StackPanel>
+                        <TextBlock Text="Morning Punch-In Floor" FontSize="13.5" VerticalAlignment="Center" />
+                    </DockPanel>
+
+                    <DockPanel Margin="0,0,0,8">
+                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                            <Button Content="−" Style="{StaticResource SecondaryButtonStyle}" Padding="8,2" Click="OnMorningCutoffMinus" />
+                            <TextBox Text="{Binding BaseMorningCutoffDisplay, UpdateSourceTrigger=LostFocus}"
+                                     FontWeight="SemiBold" Width="80" TextAlignment="Center" VerticalAlignment="Center" Margin="4,0"
+                                     KeyDown="OnTimeBoxKeyDown" />
+                            <Button Content="+" Style="{StaticResource SecondaryButtonStyle}" Padding="8,2" Click="OnMorningCutoffPlus" />
+                        </StackPanel>
+                        <TextBlock Text="Morning Flexi Cutoff" FontSize="13.5" VerticalAlignment="Center" />
+                    </DockPanel>
+
+                    <DockPanel Margin="0,0,0,8">
+                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                            <Button Content="−" Style="{StaticResource SecondaryButtonStyle}" Padding="8,2" Click="OnAfternoonStartMinus" />
+                            <TextBox Text="{Binding BaseAfternoonStartDisplay, UpdateSourceTrigger=LostFocus}"
+                                     FontWeight="SemiBold" Width="80" TextAlignment="Center" VerticalAlignment="Center" Margin="4,0"
+                                     KeyDown="OnTimeBoxKeyDown" />
+                            <Button Content="+" Style="{StaticResource SecondaryButtonStyle}" Padding="8,2" Click="OnAfternoonStartPlus" />
+                        </StackPanel>
+                        <TextBlock Text="Afternoon Half-Day Start" FontSize="13.5" VerticalAlignment="Center" />
+                    </DockPanel>
+
+                    <TextBlock Text="Use − / + to step by 15 minutes or type an exact time (e.g. 8:30 AM). Enabling Christ NCR Winter Timings adds +1 hr on top of these campus times."
+                               Foreground="#5B6475"
+                               FontSize="11.5"
+                               TextWrapping="Wrap"
+                               Margin="0,0,0,12" />
+
+                    <Button Content="Reset to Defaults (7h Mon–Fri, 4h Sat/Half-Day, 7:45 AM Start)"
                             Style="{StaticResource SecondaryButtonStyle}"
                             HorizontalAlignment="Left"
                             Click="OnResetPolicyClick" />

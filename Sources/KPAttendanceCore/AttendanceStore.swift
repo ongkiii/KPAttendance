@@ -100,6 +100,9 @@ public final class AttendanceStore {
         static let halfDayTarget = "kp.policy.halfDayTargetSeconds"
         static let enforceMorningFloor = "kp.policy.enforceMorningStartFloor"
         static let winterTimings = "kp.policy.winterTimingsEnabled"
+        static let morningStartMinutes = "kp.policy.morningStartMinutes"
+        static let morningCutoffMinutes = "kp.policy.morningCutoffMinutes"
+        static let afternoonStartMinutes = "kp.policy.afternoonStartMinutes"
         static let dayModeOverrides = "kp.policy.dayModeOverrides"
         static let refreshMinutes = "kp.settings.autoRefreshMinutes"
         static let notifications = "kp.settings.notificationsEnabled"
@@ -118,13 +121,20 @@ public final class AttendanceStore {
         let saturdaySec = defaults.object(forKey: Keys.saturdayTarget) as? TimeInterval ?? (4 * 3600)
         let halfDaySec = defaults.object(forKey: Keys.halfDayTarget) as? TimeInterval ?? (4 * 3600)
         let enforceFloor = defaults.object(forKey: Keys.enforceMorningFloor) as? Bool ?? true
-        let winterEnabled = defaults.object(forKey: Keys.winterTimings) as? Bool ?? true
+        let winterEnabled = defaults.object(forKey: Keys.winterTimings) as? Bool ?? false
+        let morningStartMin = defaults.object(forKey: Keys.morningStartMinutes) as? Int ?? (7 * 60 + 45)
+        let rawCutoffMin = defaults.object(forKey: Keys.morningCutoffMinutes) as? Int ?? (9 * 60 + 15)
+        let morningCutoffMin = max(morningStartMin, rawCutoffMin)
+        let afternoonStartMin = defaults.object(forKey: Keys.afternoonStartMinutes) as? Int ?? (12 * 60 + 15)
         self.policy = SchedulePolicy(
             weekdayTargetSeconds: weekdaySec,
             saturdayTargetSeconds: saturdaySec,
             halfDayTargetSeconds: halfDaySec,
             enforceMorningStartFloor: enforceFloor,
-            winterTimingsEnabled: winterEnabled
+            winterTimingsEnabled: winterEnabled,
+            morningStartMinutesFromMidnight: morningStartMin,
+            morningCutoffMinutesFromMidnight: morningCutoffMin,
+            afternoonStartMinutesFromMidnight: afternoonStartMin
         )
 
         if let data = defaults.data(forKey: Keys.dayModeOverrides),
@@ -167,21 +177,20 @@ public final class AttendanceStore {
     }
 
     public func mode(for day: AttendanceDay) -> DayScheduleMode {
-        if policy.isSaturday(day.date) || policy.isSunday(day.date) {
-            return .standard
-        }
-        return dayModeOverrides[day.dateString] ?? .standard
+        policy.resolvedMode(dayModeOverrides[day.dateString], on: day.date)
     }
 
     public func setMode(_ mode: DayScheduleMode, for day: AttendanceDay) {
-        if mode == .standard {
+        let resolved = policy.resolvedMode(mode, on: day.date)
+        if resolved == .standard {
             dayModeOverrides.removeValue(forKey: day.dateString)
         } else {
-            dayModeOverrides[day.dateString] = mode
+            dayModeOverrides[day.dateString] = resolved
         }
         if let encoded = try? JSONEncoder().encode(dayModeOverrides) {
             defaults.set(encoded, forKey: Keys.dayModeOverrides)
         }
+        notificationManager.resetNotifiedIfTargetNotMet(for: day, policy: policy, mode: resolved, now: now)
         publishWidgetSnapshot()
     }
 
@@ -759,6 +768,9 @@ public final class AttendanceStore {
         defaults.set(policy.halfDayTargetSeconds, forKey: Keys.halfDayTarget)
         defaults.set(policy.enforceMorningStartFloor, forKey: Keys.enforceMorningFloor)
         defaults.set(policy.winterTimingsEnabled, forKey: Keys.winterTimings)
+        defaults.set(policy.morningStartMinutesFromMidnight, forKey: Keys.morningStartMinutes)
+        defaults.set(policy.morningCutoffMinutesFromMidnight, forKey: Keys.morningCutoffMinutes)
+        defaults.set(policy.afternoonStartMinutesFromMidnight, forKey: Keys.afternoonStartMinutes)
         defaults.set(autoRefreshMinutes, forKey: Keys.refreshMinutes)
         defaults.set(notificationsEnabled, forKey: Keys.notifications)
         defaults.set(menuBarMode.rawValue, forKey: Keys.menuBarMode)

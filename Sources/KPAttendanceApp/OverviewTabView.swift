@@ -19,14 +19,16 @@ struct OverviewTabView: View {
                 }
 
                 if let error = store.errorMessage {
+                    let esproFailed = error.localizedCaseInsensitiveContains("espro")
+                    let showESProButton = !store.hasESProBackupSession || store.esproNeedsReauthentication || esproFailed
                     ErrorBannerView(
                         message: error,
                         isSingleSessionConflict: store.isSingleSessionConflict,
                         retryCountdownSeconds: store.retryCountdownSeconds,
-                        connectESProLabel: (!store.hasESProBackupSession || store.esproNeedsReauthentication)
-                            ? (store.esproNeedsReauthentication ? "Reconnect ESPro" : "Connect ESPro Backup")
+                        connectESProLabel: showESProButton
+                            ? (store.hasESProBackupSession ? "Reconnect ESPro" : "Connect ESPro Backup")
                             : nil,
-                        connectESProAction: (!store.hasESProBackupSession || store.esproNeedsReauthentication)
+                        connectESProAction: showESProButton
                             ? { showESProSheet = true }
                             : nil,
                         retryAction: { Task { await store.refreshAll() } }
@@ -258,9 +260,11 @@ private struct TodayHeroCard: View {
                                 if target > 0 {
                                     StatusPill(
                                         text: isSaturday
-                                            ? "Saturday • \(TimeFormatting.hoursMinutes(target))"
+                                            ? (todayMode == .fullDay
+                                                ? "Saturday Full Day • \(TimeFormatting.hoursMinutes(target))"
+                                                : "Saturday • \(TimeFormatting.hoursMinutes(target))")
                                             : "\(todayMode.shortLabel) • \(TimeFormatting.hoursMinutes(target))",
-                                        color: .accentColor
+                                        color: isSaturday && todayMode == .fullDay ? .blue : .accentColor
                                     )
                                 }
                                 if today.isAfterMorningCutoff(policy: store.policy, mode: todayMode) {
@@ -277,7 +281,7 @@ private struct TodayHeroCard: View {
                                 .toggleStyle(.button)
                                 .controlSize(.small)
                                 .tint(store.policy.winterTimingsEnabled ? .cyan : .secondary)
-                                .help("Toggle Winter Timings (+1 hr: 08:45–10:15, Afternoon 1:15 PM)")
+                                .help("Toggle Christ NCR Winter Timings (+1 hr: currently \(store.policy.morningStartDisplay)–\(store.policy.morningCutoffDisplay), Afternoon \(store.policy.afternoonStartDisplay))")
                             }
 
                             if today.inDate != nil {
@@ -334,7 +338,8 @@ private struct TodayHeroCard: View {
                         }
                     }
 
-                    if !isSaturday && !isSunday && today.inDate != nil {
+                    let selectableModes = store.policy.availableModes(for: today.date)
+                    if !selectableModes.isEmpty && today.inDate != nil {
                         HStack(spacing: 12) {
                             Text("Day Type:")
                                 .font(.caption.weight(.medium))
@@ -343,16 +348,20 @@ private struct TodayHeroCard: View {
                                 get: { todayMode },
                                 set: { store.setMode($0, for: today) }
                             )) {
-                                ForEach(DayScheduleMode.allCases) { mode in
-                                    Text(mode.shortLabel).tag(mode)
+                                ForEach(selectableModes) { mode in
+                                    Text(mode.label(for: today.date, policy: store.policy)).tag(mode)
                                 }
                             }
                             .pickerStyle(.segmented)
                             .labelsHidden()
-                            .frame(maxWidth: 340)
+                            .frame(maxWidth: selectableModes.count == 2 ? 250 : 340)
 
                             if todayMode == .afternoonHalfDay {
                                 Text("Afternoon counting starts \(store.policy.afternoonStartDisplay)")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            } else if isSaturday && todayMode == .fullDay {
+                                Text("Saturday converted to \(TimeFormatting.compactHoursMinutes(store.policy.weekdayTargetSeconds)) working day")
                                     .font(.caption)
                                     .foregroundStyle(.secondary)
                             }
@@ -417,16 +426,30 @@ struct DaySummaryRow: View {
     let policy: SchedulePolicy
     var mode: DayScheduleMode = .standard
     let now: Date
+    var onSelectMode: ((DayScheduleMode) -> Void)? = nil
 
     var body: some View {
         let tint = day.badgeColor(policy: policy, mode: mode, at: now)
         let target = policy.targetSeconds(for: day.date, mode: mode)
         let delta = day.deltaSeconds(policy: policy, mode: mode, at: now)
+        let isSaturday = policy.isSaturday(day.date)
+        let selectableModes = onSelectMode != nil ? policy.availableModes(for: day.date) : []
 
         HStack(spacing: 12) {
-            Text(TimeFormatting.shortDate(day.date))
-                .font(.subheadline.weight(.medium).monospacedDigit())
-                .frame(width: 96, alignment: .leading)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(TimeFormatting.shortDate(day.date))
+                    .font(.subheadline.weight(.medium).monospacedDigit())
+                if isSaturday && mode == .fullDay {
+                    Text("Full Day")
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(.blue)
+                } else if !isSaturday && mode != .standard {
+                    Text(mode.shortLabel)
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(.blue)
+                }
+            }
+            .frame(width: 96, alignment: .leading)
 
             Group {
                 if let inDate = day.inDate {
@@ -442,6 +465,26 @@ struct DaySummaryRow: View {
             }
             .font(.subheadline.monospacedDigit())
             .frame(maxWidth: .infinity, alignment: .leading)
+
+            if onSelectMode != nil && isSaturday {
+                Button {
+                    onSelectMode?(mode == .fullDay ? .standard : .fullDay)
+                } label: {
+                    Text(mode == .fullDay
+                        ? "Full \(TimeFormatting.compactHoursMinutes(policy.weekdayTargetSeconds))"
+                        : "Sat \(TimeFormatting.compactHoursMinutes(policy.saturdayTargetSeconds))")
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(mode == .fullDay ? .blue : .secondary)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 3)
+                        .background(
+                            (mode == .fullDay ? Color.blue.opacity(0.14) : Color.primary.opacity(0.06)),
+                            in: Capsule()
+                        )
+                }
+                .buttonStyle(.borderless)
+                .help(mode == .fullDay ? "Revert Saturday back to default 4h" : "Convert Saturday to Full Day (7h)")
+            }
 
             if target > 0 {
                 Text("Min \(TimeFormatting.hoursMinutes(target))")
@@ -474,10 +517,51 @@ struct DaySummaryRow: View {
 
             StatusPill(text: day.status.label, color: tint)
                 .frame(width: 80, alignment: .trailing)
+
+            if onSelectMode != nil {
+                if !selectableModes.isEmpty {
+                    Menu {
+                        ForEach(selectableModes) { m in
+                            Button {
+                                onSelectMode?(m)
+                            } label: {
+                                if m == mode {
+                                    Label(m.label(for: day.date, policy: policy), systemImage: "checkmark")
+                                } else {
+                                    Text(m.label(for: day.date, policy: policy))
+                                }
+                            }
+                        }
+                    } label: {
+                        Image(systemName: "ellipsis.circle")
+                            .foregroundStyle(.secondary)
+                    }
+                    .menuStyle(.borderlessButton)
+                    .fixedSize()
+                    .frame(width: 24, alignment: .trailing)
+                } else {
+                    Spacer().frame(width: 24)
+                }
+            }
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 8)
         .background(Color.primary.opacity(0.03), in: RoundedRectangle(cornerRadius: 10))
+        .contextMenu {
+            if !selectableModes.isEmpty, let onSelectMode {
+                ForEach(selectableModes) { m in
+                    Button {
+                        onSelectMode(m)
+                    } label: {
+                        if m == mode {
+                            Label(m.label(for: day.date, policy: policy), systemImage: "checkmark")
+                        } else {
+                            Text(m.label(for: day.date, policy: policy))
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 

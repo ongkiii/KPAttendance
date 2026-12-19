@@ -61,6 +61,20 @@ public enum TimeFormatting {
         return "\(h)h \(String(format: "%02d", m))m"
     }
 
+    /// Formats seconds compactly as `4h`, `7h`, or `4h 30m`.
+    public static func compactHoursMinutes(_ seconds: TimeInterval) -> String {
+        let totalMinutes = max(0, Int((seconds / 60).rounded()))
+        let h = totalMinutes / 60
+        let m = totalMinutes % 60
+        if h == 0 {
+            return "\(m)m"
+        }
+        if m == 0 {
+            return "\(h)h"
+        }
+        return "\(h)h \(m)m"
+    }
+
     /// Formats signed balance seconds as `+1h 24m` or `-0h 35m`.
     public static func signedHoursMinutes(_ seconds: TimeInterval) -> String {
         let sign = seconds >= 0 ? "+" : "-"

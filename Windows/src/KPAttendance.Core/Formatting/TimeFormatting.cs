@@ -32,6 +32,16 @@ public static class TimeFormatting
         return h == 0 ? $"{m}m" : $"{h}h {m:00}m";
     }
 
+    /// <summary>Formats seconds compactly as 4h, 7h, or 4h 30m.</summary>
+    public static string CompactHoursMinutes(double seconds)
+    {
+        var totalMinutes = Math.Max(0, (int)Math.Round(seconds / 60.0, MidpointRounding.AwayFromZero));
+        var h = totalMinutes / 60;
+        var m = totalMinutes % 60;
+        if (h == 0) return $"{m}m";
+        return m == 0 ? $"{h}h" : $"{h}h {m}m";
+    }
+
     /// <summary>Formats signed balance seconds as +1h 24m or -0h 35m.</summary>
     public static string SignedHoursMinutes(double seconds)
     {
@@ -83,5 +93,25 @@ public static class TimeFormatting
         var suffix = h24 >= 12 ? "PM" : "AM";
         var h12 = h24 % 12 == 0 ? 12 : h24 % 12;
         return $"{h12}:{m:00} {suffix}";
+    }
+
+    public static bool TryParseTimeMinutes(string? raw, out int minutesFromMidnight)
+    {
+        minutesFromMidnight = 0;
+        if (string.IsNullOrWhiteSpace(raw)) return false;
+
+        string[] formats = ["h:mm tt", "hh:mm tt", "h:mmtt", "H:mm", "HH:mm"];
+        if (!DateTime.TryParseExact(
+                raw.Trim(),
+                formats,
+                CultureInfo.InvariantCulture,
+                DateTimeStyles.AllowWhiteSpaces,
+                out var parsed))
+        {
+            return false;
+        }
+
+        minutesFromMidnight = parsed.Hour * 60 + parsed.Minute;
+        return true;
     }
 }

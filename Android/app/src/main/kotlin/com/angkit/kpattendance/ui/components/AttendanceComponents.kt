@@ -43,6 +43,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.angkit.kpattendance.core.model.SchedulePolicy
+import com.angkit.kpattendance.core.util.TimeFormatting
 import com.angkit.kpattendance.ui.theme.KpBlue
 import com.angkit.kpattendance.ui.theme.KpGreen
 import com.angkit.kpattendance.ui.theme.KpOrange
@@ -351,25 +352,25 @@ fun RulesBottomSheet(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Text("Winter Timings (+1 hr)", style = MaterialTheme.typography.bodyLarge)
+                Text("Winter Timings (+1 hr • Christ NCR only)", style = MaterialTheme.typography.bodyLarge)
                 Switch(checked = policy.winterTimingsEnabled, onCheckedChange = onToggleWinterTimings)
             }
             Text("Weekday (Mon–Fri)", style = MaterialTheme.typography.labelLarge, color = KpBlue)
             Text(
-                "• Full Day: 07:00:00 hours. Sign-In: ${policy.morningStartDisplay} – ${policy.morningCutoffDisplay}.",
+                "• Full Day: ${TimeFormatting.hms(policy.weekdayTargetSeconds)} hours. Sign-In: ${policy.morningStartDisplay} – ${policy.morningCutoffDisplay}, Out: ${policy.fullDayOutWindowDisplay}.",
                 style = MaterialTheme.typography.bodyMedium
             )
             Text(
-                "• Forenoon Half-Day: 04:00:00 hours from ${policy.morningStartDisplay}.",
+                "• Forenoon Half-Day: ${TimeFormatting.hms(policy.halfDayTargetSeconds)} hours from ${policy.morningStartDisplay}.",
                 style = MaterialTheme.typography.bodyMedium
             )
             Text(
-                "• Afternoon Half-Day: 04:00:00 hours starting ${policy.afternoonStartDisplay}.",
+                "• Afternoon Half-Day: ${TimeFormatting.hms(policy.halfDayTargetSeconds)} hours starting ${policy.afternoonStartDisplay}.",
                 style = MaterialTheme.typography.bodyMedium
             )
             Text("Saturday", style = MaterialTheme.typography.labelLarge, color = KpBlue)
             Text(
-                "• Half-day forenoon: 04:00:00 hours, sign-in ${policy.morningStartDisplay} – ${policy.morningCutoffDisplay}.",
+                "• Half-day forenoon: ${TimeFormatting.hms(policy.saturdayTargetSeconds)} hours, sign-in ${policy.morningStartDisplay} – ${policy.morningCutoffDisplay} (or switch to Full Day in Logs).",
                 style = MaterialTheme.typography.bodyMedium
             )
         }

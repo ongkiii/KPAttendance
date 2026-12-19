@@ -133,8 +133,8 @@ struct iOSPayPeriodView: View {
                             .foregroundStyle(.secondary)
                             .monospacedDigit()
                     }
-                    if !store.hasESProBackupSession || payStore.esproNeedsReauthentication {
-                        Button(payStore.esproNeedsReauthentication ? "Reconnect ESPro Backup" : "Connect ESPro Backup") {
+                    if !store.hasESProBackupSession || payStore.esproNeedsReauthentication || error.localizedCaseInsensitiveContains("espro") {
+                        Button(store.hasESProBackupSession ? "Reconnect ESPro Backup" : "Connect ESPro Backup") {
                             showESProSheet = true
                         }
                         .font(.caption2.weight(.semibold))

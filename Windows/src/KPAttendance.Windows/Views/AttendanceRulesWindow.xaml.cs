@@ -1,4 +1,5 @@
 using System.Windows;
+using KPAttendance.Core.Formatting;
 using KPAttendance.Windows.ViewModels;
 
 namespace KPAttendance.Windows.Views;
@@ -19,7 +20,13 @@ public partial class AttendanceRulesWindow : Window
 
     private void OnViewModelPropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
     {
-        if (e.PropertyName is nameof(MainViewModel.WinterTimingsEnabled) or null)
+        if (e.PropertyName is
+            nameof(MainViewModel.WinterTimingsEnabled) or
+            nameof(MainViewModel.SettingsTimingsCaption) or
+            nameof(MainViewModel.WeekdayMinutes) or
+            nameof(MainViewModel.SaturdayMinutes) or
+            nameof(MainViewModel.HalfDayMinutes) or
+            null)
         {
             RefreshDetails();
         }
@@ -27,20 +34,15 @@ public partial class AttendanceRulesWindow : Window
 
     private void RefreshDetails()
     {
-        if (_viewModel.WinterTimingsEnabled)
-        {
-            FullDayDetail.Text = "07:00:00 hours on campus. Winter Sign-In: 08:45 AM – 10:15 AM, Sign-Out: 03:45 PM – 05:15 PM (counting starts at 08:45 AM).";
-            ForenoonDetail.Text = "Sign-in window 08:45 AM – 10:15 AM (counting starts at 08:45 AM). Requires 04:00:00 hours on campus.";
-            AfternoonDetail.Text = "Sign in before 13:15 (1:15 PM) and log 04:00:00 hours. Afternoon working hours begin counting at 1:15 PM.";
-            SaturdayDetail.Text = "Winter Sign-In: 08:45 AM – 10:15 AM (counting starts at 08:45 AM) and complete 04:00:00 hours.";
-        }
-        else
-        {
-            FullDayDetail.Text = "07:00:00 hours on campus. Regular Sign-In: 07:45 AM – 09:15 AM, Sign-Out: 02:45 PM – 04:15 PM (counting starts at 07:45 AM).";
-            ForenoonDetail.Text = "Sign-in window 07:45 AM – 09:15 AM (counting starts at 07:45 AM). Requires 04:00:00 hours on campus.";
-            AfternoonDetail.Text = "Sign in before 12:15 PM and log 04:00:00 hours. Afternoon working hours begin counting at 12:15 PM.";
-            SaturdayDetail.Text = "Regular Sign-In before 09:15 AM (counting starts at 07:45 AM) and complete 04:00:00 hours.";
-        }
+        var p = _viewModel.Policy;
+        var fullDur = TimeFormatting.Hms(p.WeekdayTargetSeconds);
+        var halfDur = TimeFormatting.Hms(p.HalfDayTargetSeconds);
+        var satDur = TimeFormatting.Hms(p.SaturdayTargetSeconds);
+
+        FullDayDetail.Text = $"{fullDur} hours on campus. Sign-In: {p.MorningStartDisplay} – {p.MorningCutoffDisplay}, Sign-Out: {p.FullDayOutWindowDisplay} (counting starts at {p.MorningStartDisplay}).";
+        ForenoonDetail.Text = $"Sign-in window {p.MorningStartDisplay} – {p.MorningCutoffDisplay} (counting starts at {p.MorningStartDisplay}). Requires {halfDur} hours on campus.";
+        AfternoonDetail.Text = $"Sign in before {p.AfternoonStartDisplay} and log {halfDur} hours. Afternoon working hours begin counting at {p.AfternoonStartDisplay}.";
+        SaturdayDetail.Text = $"Sign-In before {p.MorningCutoffDisplay} (counting starts at {p.MorningStartDisplay}) and complete {satDur} hours (or switch to Full Day in Logs).";
     }
 
     private void OnDoneClick(object sender, RoutedEventArgs e) => Close();

@@ -1,8 +1,10 @@
 package com.angkit.kpattendance.ui.screens
 
+import android.app.TimePickerDialog
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -35,6 +37,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -104,12 +107,8 @@ fun SettingsScreen(
         ) {
             SectionCard(title = "Seasonal & Duration Rules") {
                 SwitchSettingRow(
-                    title = "Winter Timings (+1 hr)",
-                    subtitle = if (state.policy.winterTimingsEnabled) {
-                        "Morning: 08:45 AM – 10:15 AM • Afternoon Half-Day: 1:15 PM"
-                    } else {
-                        "Morning: 07:45 AM – 09:15 AM • Afternoon Half-Day: 12:15 PM"
-                    },
+                    title = "Winter Timings (+1 hr • Christ NCR only)",
+                    subtitle = "Morning: ${state.policy.morningStartDisplay} – ${state.policy.morningCutoffDisplay} • Out: ${state.policy.fullDayOutWindowDisplay} • Afternoon: ${state.policy.afternoonStartDisplay}",
                     checked = state.policy.winterTimingsEnabled,
                     onCheckedChange = { enabled ->
                         onUpdatePolicy { it.copy(winterTimingsEnabled = enabled) }
@@ -157,6 +156,62 @@ fun SettingsScreen(
                         onUpdatePolicy { it.copy(halfDayTargetSeconds = (halfMinutes + 15).coerceIn(60, 480) * 60.0) }
                     }
                 )
+            }
+
+            SectionCard(title = "Campus Punch-In Timings (Base)") {
+                TimeSettingRow(
+                    title = "Morning Punch-In Floor",
+                    minutesFromMidnight = state.policy.morningStartMinutesFromMidnight,
+                    minMinutes = 300,
+                    maxMinutes = 720,
+                    onUpdateMinutes = { raw ->
+                        val nextStart = raw.coerceIn(300, 720)
+                        onUpdatePolicy {
+                            it.copy(
+                                morningStartMinutesFromMidnight = nextStart,
+                                morningCutoffMinutesFromMidnight = maxOf(it.morningCutoffMinutesFromMidnight, nextStart)
+                            )
+                        }
+                    }
+                )
+                TimeSettingRow(
+                    title = "Morning Flexi Cutoff",
+                    minutesFromMidnight = state.policy.morningCutoffMinutesFromMidnight,
+                    minMinutes = state.policy.morningStartMinutesFromMidnight,
+                    maxMinutes = 840,
+                    onUpdateMinutes = { raw ->
+                        onUpdatePolicy {
+                            it.copy(
+                                morningCutoffMinutesFromMidnight = raw.coerceIn(
+                                    it.morningStartMinutesFromMidnight,
+                                    840
+                                )
+                            )
+                        }
+                    }
+                )
+                TimeSettingRow(
+                    title = "Afternoon Half-Day Start",
+                    minutesFromMidnight = state.policy.afternoonStartMinutesFromMidnight,
+                    minMinutes = 600,
+                    maxMinutes = 1080,
+                    onUpdateMinutes = { raw ->
+                        onUpdatePolicy {
+                            it.copy(afternoonStartMinutesFromMidnight = raw.coerceIn(600, 1080))
+                        }
+                    }
+                )
+                Text(
+                    text = "Tap any time pill to choose an exact minute or step by 15m. NCR Winter Timings adds +1 hr on top of these campus times.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                OutlinedButton(
+                    onClick = { onUpdatePolicy { SchedulePolicy.DEFAULT } },
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text("Reset Rules & Campus Timings to Defaults")
+                }
             }
 
             SectionCard(title = "Portal Sync & Notifications") {
@@ -450,6 +505,71 @@ private fun MinuteStepperRow(
         Spacer(Modifier.width(6.dp))
         FilledTonalIconButton(onClick = onIncrement, enabled = canIncrement, modifier = Modifier.size(34.dp)) {
             Icon(Icons.Default.Add, contentDescription = "Increase", modifier = Modifier.size(16.dp))
+        }
+    }
+}
+
+@Composable
+private fun TimeSettingRow(
+    title: String,
+    minutesFromMidnight: Int,
+    minMinutes: Int,
+    maxMinutes: Int,
+    onUpdateMinutes: (Int) -> Unit
+) {
+    val context = LocalContext.current
+    val currentHour = (minutesFromMidnight / 60).coerceIn(0, 23)
+    val currentMinute = (minutesFromMidnight % 60).coerceIn(0, 59)
+    val formatted = SchedulePolicy.formatMinutes12h(minutesFromMidnight)
+
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = title,
+            style = MaterialTheme.typography.bodyMedium,
+            modifier = Modifier.weight(1f)
+        )
+        FilledTonalIconButton(
+            onClick = { onUpdateMinutes((minutesFromMidnight - 15).coerceIn(minMinutes, maxMinutes)) },
+            enabled = minutesFromMidnight > minMinutes,
+            modifier = Modifier.size(32.dp)
+        ) {
+            Icon(Icons.Default.Remove, contentDescription = "Earlier 15m", modifier = Modifier.size(16.dp))
+        }
+        Spacer(Modifier.width(6.dp))
+        Surface(
+            shape = RoundedCornerShape(8.dp),
+            color = MaterialTheme.colorScheme.surfaceVariant,
+            modifier = Modifier.clickable {
+                TimePickerDialog(
+                    context,
+                    { _, hourOfDay, minute ->
+                        onUpdateMinutes((hourOfDay * 60 + minute).coerceIn(minMinutes, maxMinutes))
+                    },
+                    currentHour,
+                    currentMinute,
+                    false
+                ).show()
+            }
+        ) {
+            Text(
+                text = formatted,
+                style = MaterialTheme.typography.labelLarge.copy(
+                    fontFamily = FontFamily.Monospace,
+                    fontWeight = FontWeight.SemiBold
+                ),
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+            )
+        }
+        Spacer(Modifier.width(6.dp))
+        FilledTonalIconButton(
+            onClick = { onUpdateMinutes((minutesFromMidnight + 15).coerceIn(minMinutes, maxMinutes)) },
+            enabled = minutesFromMidnight < maxMinutes,
+            modifier = Modifier.size(32.dp)
+        ) {
+            Icon(Icons.Default.Add, contentDescription = "Later 15m", modifier = Modifier.size(16.dp))
         }
     }
 }

@@ -57,10 +57,15 @@ final class LiveActivityManager {
         )
 
         if let existing = Activity<PunchActivityAttributes>.activities.first(where: { $0.attributes.dateString == day.dateString }) {
-            await existing.update(ActivityContent(state: state, staleDate: nil))
-            isActivityActive = true
-            statusMessage = nil
-            return
+            let attributesUnchanged = abs(existing.attributes.targetDurationSeconds - targetSeconds) < 1 &&
+                abs(existing.attributes.targetOut.timeIntervalSince(targetOut)) < 1 &&
+                abs(existing.attributes.effectiveStart.timeIntervalSince(effectiveStart)) < 1
+            if attributesUnchanged {
+                await existing.update(ActivityContent(state: state, staleDate: nil))
+                isActivityActive = true
+                statusMessage = nil
+                return
+            }
         }
 
         // End stale activities from earlier days before starting today's activity.

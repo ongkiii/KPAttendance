@@ -186,12 +186,7 @@ class AttendanceSyncWorker(
             day: com.angkit.kpattendance.core.model.AttendanceDay,
             policy: SchedulePolicy,
             overrides: Map<String, DayScheduleMode>
-        ): DayScheduleMode {
-            if (policy.isSaturday(day.dateMillis) || policy.isSunday(day.dateMillis)) {
-                return DayScheduleMode.STANDARD
-            }
-            return overrides[day.dateString] ?: DayScheduleMode.STANDARD
-        }
+        ): DayScheduleMode = policy.resolvedMode(overrides[day.dateString], day.dateMillis)
 
         fun buildSharedSnapshot(
             currentSnap: AttendanceSnapshot,

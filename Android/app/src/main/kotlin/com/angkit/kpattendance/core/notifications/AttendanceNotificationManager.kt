@@ -141,6 +141,17 @@ class AttendanceNotificationManager(private val context: Context) {
         }
     }
 
+    fun resetNotifiedIfTargetNotMet(
+        day: AttendanceDay,
+        policy: SchedulePolicy,
+        mode: DayScheduleMode,
+        nowMillis: Long = IstTime.nowMillis()
+    ) {
+        if (!day.meetsTarget(policy, mode, nowMillis) && wasNotified(day.dateString)) {
+            prefs.edit().remove("$KEY_NOTIFIED_PREFIX${day.dateString}").apply()
+        }
+    }
+
     fun notifyTargetReachedIfNeeded(
         day: AttendanceDay,
         policy: SchedulePolicy,
@@ -247,11 +258,14 @@ class AttendanceNotificationManager(private val context: Context) {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
+        val targetCompact = if (snapshot.targetSeconds > 0.0) {
+            TimeFormatting.compactHoursMinutes(snapshot.targetSeconds)
+        } else if (snapshot.isSaturday) "4h" else "7h"
         val title = if (met) {
             if (snapshot.isSaturday) "Saturday Shift • Target Met ✓" else "Campus Shift • Target Met ✓"
         } else {
             val outText = snapshot.targetOutMillis?.let { "Min Out ${TimeFormatting.timeOfDay12h(it)}" } ?: "Active"
-            if (snapshot.isSaturday) "Saturday (4h) • $outText" else "Campus (7h) • $outText"
+            if (snapshot.isSaturday) "Saturday ($targetCompact) • $outText" else "Campus ($targetCompact) • $outText"
         }
 
         val subParts = mutableListOf<String>()

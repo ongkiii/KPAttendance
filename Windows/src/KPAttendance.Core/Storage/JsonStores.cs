@@ -172,7 +172,10 @@ public sealed class AppSettingsData
     public double SaturdayTargetSeconds { get; set; } = 4 * 3600;
     public double HalfDayTargetSeconds { get; set; } = 4 * 3600;
     public bool EnforceMorningStartFloor { get; set; } = true;
-    public bool WinterTimingsEnabled { get; set; } = true;
+    public bool WinterTimingsEnabled { get; set; } = false;
+    public int MorningStartMinutesFromMidnight { get; set; } = 7 * 60 + 45;
+    public int MorningCutoffMinutesFromMidnight { get; set; } = 9 * 60 + 15;
+    public int AfternoonStartMinutesFromMidnight { get; set; } = 12 * 60 + 15;
     public int AutoRefreshMinutes { get; set; } = 10;
     public bool NotificationsEnabled { get; set; } = true;
     public TrayDisplayMode TrayDisplayMode { get; set; } = TrayDisplayMode.ElapsedAndRemaining;
@@ -189,12 +192,24 @@ public sealed class AppSettingsData
     public double? WidgetTop { get; set; }
 
     [JsonIgnore]
-    public SchedulePolicy Policy => new(
-        WeekdayTargetSeconds: WeekdayTargetSeconds,
-        SaturdayTargetSeconds: SaturdayTargetSeconds,
-        HalfDayTargetSeconds: HalfDayTargetSeconds,
-        EnforceMorningStartFloor: EnforceMorningStartFloor,
-        WinterTimingsEnabled: WinterTimingsEnabled);
+    public SchedulePolicy Policy
+    {
+        get
+        {
+            int morningStart = Math.Clamp(MorningStartMinutesFromMidnight, 300, 720);
+            int morningCutoff = Math.Clamp(MorningCutoffMinutesFromMidnight, morningStart, 840);
+            int afternoonStart = Math.Clamp(AfternoonStartMinutesFromMidnight, 600, 1080);
+            return new SchedulePolicy(
+                WeekdayTargetSeconds: WeekdayTargetSeconds,
+                SaturdayTargetSeconds: SaturdayTargetSeconds,
+                HalfDayTargetSeconds: HalfDayTargetSeconds,
+                EnforceMorningStartFloor: EnforceMorningStartFloor,
+                WinterTimingsEnabled: WinterTimingsEnabled,
+                MorningStartMinutesFromMidnight: morningStart,
+                MorningCutoffMinutesFromMidnight: morningCutoff,
+                AfternoonStartMinutesFromMidnight: afternoonStart);
+        }
+    }
 }
 
 public sealed class PayPeriodConfigData

@@ -161,15 +161,16 @@ class KPAttendanceCoreTests {
         assertEquals(1796440500000L, today.punchInMillis)
         assertTrue(abs(today.workedDurationSeconds(now) - (3 * 3600 + 15 * 60)) < 1.0)
 
+        val ncrWinterPolicy = SchedulePolicy(winterTimingsEnabled = true)
         val expectedTargetOut = makeIstMillis(2026, 12, 5, 12, 45, 0)
-        assertEquals(expectedTargetOut, today.targetPunchOutMillis(SchedulePolicy.DEFAULT))
-        assertFalse(today.meetsTarget(SchedulePolicy.DEFAULT, nowMillis = now))
+        assertEquals(expectedTargetOut, today.targetPunchOutMillis(ncrWinterPolicy))
+        assertFalse(today.meetsTarget(ncrWinterPolicy, nowMillis = now))
 
         val friday = snapshot.days[1]
         assertEquals(AttendanceStatus.Present, friday.status)
         assertEquals(7 * 3600.0 + 20 * 60.0, friday.workedDurationSeconds(now), 0.1)
-        assertTrue(friday.meetsTarget(SchedulePolicy.DEFAULT, nowMillis = now))
-        assertTrue(abs((friday.deltaSeconds(SchedulePolicy.DEFAULT, nowMillis = now) ?: 0.0) - 20 * 60.0) < 1.0)
+        assertTrue(friday.meetsTarget(ncrWinterPolicy, nowMillis = now))
+        assertTrue(abs((friday.deltaSeconds(ncrWinterPolicy, nowMillis = now) ?: 0.0) - 20 * 60.0) < 1.0)
     }
 
     @Test
@@ -514,5 +515,152 @@ class KPAttendanceCoreTests {
             ESProAttendanceParser.parseRefreshTokenResponse("""{"success":false,"message":"Session expired"}""")
         }.exceptionOrNull()
         assertTrue(err is ESProException.SessionExpired)
+    }
+
+    @Test
+    fun `saturday converted to full day requires 7h and updates target out`() {
+        val policy = SchedulePolicy.DEFAULT
+        val satStart = IstTime.startOfDayMillis(
+            LocalDateTime.of(2026, 12, 19, 0, 0).atZone(IstTime.zoneId).toInstant().toEpochMilli()
+        )
+        val inMs = LocalDateTime.of(2026, 12, 19, 9, 10).atZone(IstTime.zoneId).toInstant().toEpochMilli()
+        val checkMs = LocalDateTime.of(2026, 12, 19, 15, 30).atZone(IstTime.zoneId).toInstant().toEpochMilli()
+
+        assertTrue(policy.isSaturday(satStart))
+        assertEquals(4 * 3600.0, policy.targetSeconds(satStart, DayScheduleMode.STANDARD), 0.01)
+        assertEquals(7 * 3600.0, policy.targetSeconds(satStart, DayScheduleMode.FULL_DAY), 0.01)
+        assertEquals(listOf(DayScheduleMode.STANDARD, DayScheduleMode.FULL_DAY), policy.availableModes(satStart))
+        assertEquals(DayScheduleMode.FULL_DAY, policy.resolvedMode(DayScheduleMode.FULL_DAY, satStart))
+        assertEquals(DayScheduleMode.STANDARD, policy.resolvedMode(DayScheduleMode.FORENOON_HALF_DAY, satStart))
+
+        val satDay = AttendanceDay(
+            dateString = "19-12-2026",
+            dateMillis = satStart,
+            inTimeText = "09:10:00",
+            outTimeText = "-",
+            totalHoursText = "",
+            rawStatusText = "-",
+            inMillis = inMs,
+            outMillis = null,
+            reportedDurationSeconds = null,
+            status = AttendanceStatus.InProgress
+        )
+
+        assertTrue(satDay.meetsTarget(policy, DayScheduleMode.STANDARD, checkMs))
+        assertFalse(satDay.meetsTarget(policy, DayScheduleMode.FULL_DAY, checkMs))
+        val expectedOutMs = LocalDateTime.of(2026, 12, 19, 16, 10).atZone(IstTime.zoneId).toInstant().toEpochMilli()
+        assertEquals(expectedOutMs, satDay.targetPunchOutMillis(policy, DayScheduleMode.FULL_DAY))
+        assertEquals(-(40 * 60.0), satDay.deltaSeconds(policy, DayScheduleMode.FULL_DAY, checkMs)!!, 0.01)
+    }
+
+    @Test
+    fun `custom campus punch in timings and optional NCR winter shift`() {
+        assertFalse(SchedulePolicy.DEFAULT.winterTimingsEnabled)
+        assertEquals("7:45 AM", SchedulePolicy.DEFAULT.morningStartDisplay)
+        assertEquals("2:45 PM – 4:15 PM", SchedulePolicy.DEFAULT.fullDayOutWindowDisplay)
+
+        val campusPolicy = SchedulePolicy(
+            winterTimingsEnabled = false,
+            morningStartMinutesFromMidnight = 8 * 60 + 30,
+            morningCutoffMinutesFromMidnight = 9 * 60 + 30,
+            afternoonStartMinutesFromMidnight = 13 * 60
+        )
+        assertEquals("8:30 AM", campusPolicy.morningStartDisplay)
+        assertEquals("9:30 AM", campusPolicy.morningCutoffDisplay)
+        assertEquals("1:00 PM", campusPolicy.afternoonStartDisplay)
+        assertEquals("3:30 PM – 4:30 PM", campusPolicy.fullDayOutWindowDisplay)
+
+        val monStart = makeIstMillis(2026, 12, 14)
+        val earlyDay = AttendanceDay(
+            dateString = "14-12-2026",
+            dateMillis = monStart,
+            inTimeText = "08:10:00",
+            outTimeText = "-",
+            totalHoursText = "",
+            rawStatusText = "-",
+            inMillis = makeIstMillis(2026, 12, 14, 8, 10, 0),
+            status = AttendanceStatus.InProgress
+        )
+        assertTrue(earlyDay.isClampedToCountingFloor(campusPolicy, DayScheduleMode.STANDARD))
+        assertEquals(
+            makeIstMillis(2026, 12, 14, 8, 30, 0),
+            earlyDay.effectiveCountingStartMillis(campusPolicy, DayScheduleMode.STANDARD)
+        )
+        assertEquals(
+            makeIstMillis(2026, 12, 14, 15, 30, 0),
+            earlyDay.targetPunchOutMillis(campusPolicy, DayScheduleMode.STANDARD)
+        )
+
+        val ncrWinter = campusPolicy.copy(winterTimingsEnabled = true)
+        assertEquals("9:30 AM", ncrWinter.morningStartDisplay)
+        assertEquals("10:30 AM", ncrWinter.morningCutoffDisplay)
+        assertEquals("2:00 PM", ncrWinter.afternoonStartDisplay)
+    }
+
+    @Test
+    fun `work diary backfills missing saturday out time when attendance table shows dash`() {
+        val now = makeIstMillis(2026, 12, 19, 20, 30, 0)
+        val attnHtml = """
+            <html><body>
+            <table width="100%">
+              <tr><td>Employee Id</td><td>1000001</td><td>Employee Name</td><td>DEMO FACULTY</td><td>Employee Code</td><td></td></tr>
+            </table>
+            <input type="hidden" id="presentTime" value="1797692400000">
+            <table width="100%">
+              <tbody>
+                <tr><td>Attendance Date</td><td>In Time</td><td>Out Time</td><td>Total Hours:</td><td>Attendance Status:</td></tr>
+                <tr>
+                  <input type="hidden" name="punchInTimeMilliSec" value="1797651540000">
+                  <td>19-12-2026</td><td>09:09:00</td><td>-</td><td></td><td>-</td>
+                </tr>
+              </tbody>
+            </table>
+            </body></html>
+        """.trimIndent()
+
+        val workDiaryHtml = """
+            <html><body>
+            <form name="employeeWorkDiaryForm">
+              <table><tr>
+                <!-- <td id="satTd"><div id="saturdayDate">19/12/2026</div></td> -->
+                <td style="border: 1px solid;" id=satTd class=workDiaryDay>
+                  <div>In &nbsp;&nbsp;&nbsp;:&nbsp;09:09 AM</div>
+                  <div id=saturdayDate>19/12/2026</div>
+                  <div id=saturday>Saturday</div>
+                  <div>Out :&nbsp;05:11 PM</div>
+                </td>
+                <td id=sunTd><div id=sundayDate>20/12/2026</div><div>Sunday</div></td>
+              </tr></table>
+            </form>
+            </body></html>
+        """.trimIndent()
+
+        val rawSnap = AttendanceHtmlParser.parseAttendancePage(attnHtml, 2026, 12, now)
+        assertEquals(AttendanceStatus.InProgress, rawSnap.days[0].status)
+        assertTrue(AttendanceHtmlParser.needsWorkDiaryOutTimeBackfill(rawSnap, now))
+
+        val diaryEntries = AttendanceHtmlParser.parseWorkDiaryPunchTimes(workDiaryHtml)
+        val expectedOut = makeIstMillis(2026, 12, 19, 17, 11, 0)
+        assertEquals(expectedOut, diaryEntries["19-12-2026"]?.outMillis)
+
+        val merged = AttendanceHtmlParser.mergeWorkDiaryPunchTimes(rawSnap, diaryEntries)
+        val sat = merged.days[0]
+        assertEquals(AttendanceStatus.Present, sat.status)
+        assertEquals("17:11:00", sat.outTimeText)
+        assertEquals(expectedOut, sat.outMillis)
+        assertEquals(8 * 3600.0 + 2 * 60.0, sat.workedDurationSeconds(now, SchedulePolicy.DEFAULT), 0.1)
+        assertFalse(AttendanceHtmlParser.needsWorkDiaryOutTimeBackfill(merged, now))
+
+        val inOnlyHtml = """
+            <html><body><table><tr>
+              <td id=satTd><div>In : 09:09 AM</div><div id=saturdayDate>19/12/2026</div><div>Saturday</div></td>
+            </tr></table></body></html>
+        """.trimIndent()
+        val stillOpen = AttendanceHtmlParser.mergeWorkDiaryPunchTimes(
+            rawSnap,
+            AttendanceHtmlParser.parseWorkDiaryPunchTimes(inOnlyHtml)
+        )
+        assertEquals(AttendanceStatus.InProgress, stillOpen.days[0].status)
+        assertEquals(null, stillOpen.days[0].outMillis)
     }
 }

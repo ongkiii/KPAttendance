@@ -160,11 +160,12 @@ fun PayPeriodScreen(
 
             if (!state.periodErrorMessage.isNullOrEmpty()) {
                 item {
+                    val esproFailed = state.periodErrorMessage.contains("espro", ignoreCase = true)
                     ErrorRetryBanner(
                         error = state.periodErrorMessage,
                         retryCountdownSeconds = state.periodRetryCountdownSeconds,
-                        showESProAction = !state.hasESProBackupSession || state.periodEsproNeedsReauth,
-                        esproNeedsReauth = state.periodEsproNeedsReauth,
+                        showESProAction = !state.hasESProBackupSession || state.periodEsproNeedsReauth || esproFailed,
+                        esproNeedsReauth = state.periodEsproNeedsReauth || (state.hasESProBackupSession && esproFailed),
                         onRetry = onSyncPeriod,
                         onConnectESPro = onOpenESProSignIn
                     )

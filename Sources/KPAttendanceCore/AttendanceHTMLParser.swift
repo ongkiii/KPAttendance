@@ -42,6 +42,35 @@ public enum AttendanceHTMLParser {
         return f
     }()
 
+    private static let workDiaryDateTimeFormats: [DateFormatter] = [
+        "dd-MM-yyyy hh:mm:ss a",
+        "dd-MM-yyyy h:mm:ss a",
+        "dd-MM-yyyy hh:mm a",
+        "dd-MM-yyyy h:mm a",
+        "dd-MM-yyyy HH:mm:ss",
+        "dd-MM-yyyy HH:mm"
+    ].map { format in
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.timeZone = .ist
+        f.amSymbol = "AM"
+        f.pmSymbol = "PM"
+        f.dateFormat = format
+        return f
+    }
+
+    public struct WorkDiaryPunchEntry: Equatable, Sendable {
+        public let dateString: String // dd-MM-yyyy
+        public let inDate: Date?
+        public let outDate: Date?
+
+        public init(dateString: String, inDate: Date?, outDate: Date?) {
+            self.dateString = dateString
+            self.inDate = inDate
+            self.outDate = outDate
+        }
+    }
+
     /// Detects whether a 200 OK HTML payload is actually the KnowledgePro login screen.
     public static func isLoginPage(html: String) -> Bool {
         let lower = html.lowercased()
@@ -103,6 +132,146 @@ public enum AttendanceHTMLParser {
             year: year,
             monthIndex: monthIndex
         )
+    }
+
+    /// Parses KnowledgePro `employeeWorkDiary.do` week grid cells (`dd/MM/yyyy`, `In : hh:mm AM`, `Out : hh:mm PM`).
+    public static func parseWorkDiaryPunchTimes(html: String) throws -> [String: WorkDiaryPunchEntry] {
+        if isLoginPage(html: html) {
+            throw AttendanceParseError.sessionExpired
+        }
+
+        let cleaned = stripNoiseBlocks(html)
+        let tables = extractIsolatedTables(from: cleaned)
+        guard !tables.isEmpty else {
+            return [:]
+        }
+
+        guard let dateRegex = try? NSRegularExpression(pattern: #"(?<!\d)(\d{2})/(\d{2})/(\d{4})(?!\d)"#, options: []),
+              let inRegex = try? NSRegularExpression(pattern: #"\bIn\s*:\s*(\d{1,2}:\d{2}(?::\d{2})?\s*(?:AM|PM)|\d{1,2}:\d{2}(?::\d{2})?)"#, options: [.caseInsensitive]),
+              let outRegex = try? NSRegularExpression(pattern: #"\bOut\s*:\s*(\d{1,2}:\d{2}(?::\d{2})?\s*(?:AM|PM)|\d{1,2}:\d{2}(?::\d{2})?)"#, options: [.caseInsensitive]) else {
+            return [:]
+        }
+
+        var entries: [String: WorkDiaryPunchEntry] = [:]
+        for tableHTML in tables {
+            for row in extractRows(from: tableHTML) {
+                for cell in row.cells {
+                    let nsCell = cell as NSString
+                    let fullRange = NSRange(location: 0, length: nsCell.length)
+                    guard let dateMatch = dateRegex.firstMatch(in: cell, options: [], range: fullRange) else {
+                        continue
+                    }
+
+                    let dd = nsCell.substring(with: dateMatch.range(at: 1))
+                    let mm = nsCell.substring(with: dateMatch.range(at: 2))
+                    let yyyy = nsCell.substring(with: dateMatch.range(at: 3))
+                    let normalizedDate = "\(dd)-\(mm)-\(yyyy)"
+                    guard dateParser.date(from: normalizedDate) != nil else {
+                        continue
+                    }
+
+                    let inDate = inRegex.firstMatch(in: cell, options: [], range: fullRange).flatMap { m in
+                        parseWorkDiaryDateTime(dateString: normalizedDate, timeText: nsCell.substring(with: m.range(at: 1)))
+                    }
+                    let outDate = outRegex.firstMatch(in: cell, options: [], range: fullRange).flatMap { m in
+                        parseWorkDiaryDateTime(dateString: normalizedDate, timeText: nsCell.substring(with: m.range(at: 1)))
+                    }
+
+                    if inDate != nil || outDate != nil {
+                        entries[normalizedDate] = WorkDiaryPunchEntry(
+                            dateString: normalizedDate,
+                            inDate: inDate,
+                            outDate: outDate
+                        )
+                    }
+                }
+            }
+        }
+        return entries
+    }
+
+    /// True if any recent workday row has a punch-in without a punch-out yet (e.g., Saturday before next-day batch update).
+    public static func needsWorkDiaryOutTimeBackfill(
+        snapshot: AttendanceSnapshot,
+        referenceNow: Date = Date()
+    ) -> Bool {
+        snapshot.days.contains { day in
+            guard day.inDate != nil, day.outDate == nil else { return false }
+            guard day.status == .inProgress || day.status == .partial else { return false }
+            return abs(referenceNow.timeIntervalSince(day.date)) <= 7 * 86400
+        }
+    }
+
+    /// Backfills missing punch-out times from KnowledgePro Work Diary into an attendance snapshot.
+    public static func mergeWorkDiaryPunchTimes(
+        snapshot: AttendanceSnapshot,
+        diaryTimesByDate: [String: WorkDiaryPunchEntry]
+    ) -> AttendanceSnapshot {
+        guard !diaryTimesByDate.isEmpty else { return snapshot }
+
+        var changed = false
+        let updatedDays = snapshot.days.map { day -> AttendanceDay in
+            guard day.outDate == nil,
+                  let diary = diaryTimesByDate[day.dateString],
+                  let diaryOut = diary.outDate,
+                  let resolvedIn = day.inDate ?? diary.inDate else {
+                return day
+            }
+            // Guard against corrupt timestamps earlier than punch-in (allow <=60s rounding between second vs minute precision).
+            guard diaryOut.timeIntervalSince(resolvedIn) >= -60 else {
+                return day
+            }
+
+            let finalOut = max(resolvedIn, diaryOut)
+            let updatedOutText = TimeFormatting.timeOfDay24h(finalOut)
+            let updatedTotalText = day.totalHoursText.isEmpty || day.totalHoursText == "-"
+                ? TimeFormatting.hms(max(0, finalOut.timeIntervalSince(resolvedIn)))
+                : day.totalHoursText
+            let updatedStatus: AttendanceStatus = (day.status == .inProgress || day.status == .partial)
+                ? .present
+                : day.status
+            let updatedRawStatus = (day.rawStatusText.isEmpty || day.rawStatusText == "-")
+                ? "Present"
+                : day.rawStatusText
+
+            changed = true
+            return AttendanceDay(
+                dateString: day.dateString,
+                date: day.date,
+                inTimeText: day.inTimeText,
+                outTimeText: updatedOutText,
+                totalHoursText: updatedTotalText,
+                rawStatusText: updatedRawStatus,
+                inDate: resolvedIn,
+                outDate: finalOut,
+                reportedDuration: day.reportedDuration,
+                punchInMillis: day.punchInMillis,
+                status: updatedStatus
+            )
+        }
+
+        guard changed else { return snapshot }
+        return AttendanceSnapshot(
+            profile: snapshot.profile,
+            days: updatedDays,
+            serverPresentTimeMillis: snapshot.serverPresentTimeMillis,
+            fetchedAt: snapshot.fetchedAt,
+            year: snapshot.year,
+            monthIndex: snapshot.monthIndex,
+            source: snapshot.source
+        )
+    }
+
+    private static func parseWorkDiaryDateTime(dateString: String, timeText: String) -> Date? {
+        let normalizedTime = clean(timeText).uppercased()
+        guard !normalizedTime.isEmpty, normalizedTime != "-" else { return nil }
+        let combined = "\(dateString) \(normalizedTime)"
+        for formatter in workDiaryDateTimeFormats {
+            if let dt = formatter.date(from: combined) {
+                return dt
+            }
+        }
+        return nil
     }
 
     // MARK: - Pure-Swift HTML Extraction

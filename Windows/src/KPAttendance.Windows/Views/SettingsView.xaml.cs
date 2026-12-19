@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Input;
 using KPAttendance.Core.Models;
 using KPAttendance.Core.Network;
 using KPAttendance.Windows.ViewModels;
@@ -61,6 +62,44 @@ public partial class SettingsView : UserControl
     private void OnHalfDayPlus(object sender, RoutedEventArgs e)
     {
         if (DataContext is MainViewModel vm) vm.HalfDayMinutes += 15;
+    }
+
+    private void OnMorningStartMinus(object sender, RoutedEventArgs e)
+    {
+        if (DataContext is MainViewModel vm) vm.AdjustMorningStartMinutes(-15);
+    }
+
+    private void OnMorningStartPlus(object sender, RoutedEventArgs e)
+    {
+        if (DataContext is MainViewModel vm) vm.AdjustMorningStartMinutes(15);
+    }
+
+    private void OnMorningCutoffMinus(object sender, RoutedEventArgs e)
+    {
+        if (DataContext is MainViewModel vm) vm.AdjustMorningCutoffMinutes(-15);
+    }
+
+    private void OnMorningCutoffPlus(object sender, RoutedEventArgs e)
+    {
+        if (DataContext is MainViewModel vm) vm.AdjustMorningCutoffMinutes(15);
+    }
+
+    private void OnAfternoonStartMinus(object sender, RoutedEventArgs e)
+    {
+        if (DataContext is MainViewModel vm) vm.AdjustAfternoonStartMinutes(-15);
+    }
+
+    private void OnAfternoonStartPlus(object sender, RoutedEventArgs e)
+    {
+        if (DataContext is MainViewModel vm) vm.AdjustAfternoonStartMinutes(15);
+    }
+
+    private void OnTimeBoxKeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.Enter && sender is TextBox tb)
+        {
+            tb.GetBindingExpression(TextBox.TextProperty)?.UpdateSource();
+        }
     }
 
     private void OnResetPolicyClick(object sender, RoutedEventArgs e)

@@ -146,7 +146,7 @@ public sealed record AttendanceDay(
 
         if (ReportedDurationSeconds is { } reported &&
             Status.Kind != AttendanceStatusKind.InProgress &&
-            mode == DayScheduleMode.Standard)
+            mode is DayScheduleMode.Standard or DayScheduleMode.FullDay)
         {
             return Math.Max(0, reported);
         }

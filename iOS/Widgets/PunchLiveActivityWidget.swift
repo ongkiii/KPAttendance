@@ -10,8 +10,9 @@ struct PunchLiveActivityWidget: Widget {
             // Lock Screen / Banner Live Activity
             VStack(alignment: .leading, spacing: 10) {
                 HStack {
+                    let targetCompact = TimeFormatting.compactHoursMinutes(context.attributes.targetDurationSeconds)
                     Label(
-                        context.attributes.isSaturday ? "Saturday Shift (4h)" : "Campus Shift (7h)",
+                        context.attributes.isSaturday ? "Saturday Shift (\(targetCompact))" : "Campus Shift (\(targetCompact))",
                         systemImage: "clock.badge.checkmark.fill"
                     )
                     .font(.caption.weight(.semibold))

@@ -116,12 +116,8 @@ data class AttendanceUiState(
     val periodRetryCountdownSeconds: Int?
         get() = periodNextRetryAtMillis?.let { maxOf(0, ceil((it - nowMillis) / 1000.0).toInt()) }
 
-    fun modeFor(day: AttendanceDay): DayScheduleMode {
-        if (policy.isSaturday(day.dateMillis) || policy.isSunday(day.dateMillis)) {
-            return DayScheduleMode.STANDARD
-        }
-        return dayModeOverrides[day.dateString] ?: DayScheduleMode.STANDARD
-    }
+    fun modeFor(day: AttendanceDay): DayScheduleMode =
+        policy.resolvedMode(dayModeOverrides[day.dateString], day.dateMillis)
 
     val stats: MonthStats
         get() = MonthStats.compute(
@@ -692,14 +688,17 @@ class AttendanceViewModel(application: Application) : AndroidViewModel(applicati
     }
 
     fun setDayMode(day: AttendanceDay, mode: DayScheduleMode) {
+        val resolved = _uiState.value.policy.resolvedMode(mode, day.dateMillis)
         val updated = _uiState.value.dayModeOverrides.toMutableMap()
-        if (mode == DayScheduleMode.STANDARD) {
+        if (resolved == DayScheduleMode.STANDARD) {
             updated.remove(day.dateString)
         } else {
-            updated[day.dateString] = mode
+            updated[day.dateString] = resolved
         }
         prefsStore.saveDayModeOverrides(updated)
         _uiState.update { it.copy(dayModeOverrides = updated) }
+        val st = _uiState.value
+        notificationManager.resetNotifiedIfTargetNotMet(day, st.policy, resolved, st.nowMillis)
         syncWidgetsAndNotifications()
     }
 

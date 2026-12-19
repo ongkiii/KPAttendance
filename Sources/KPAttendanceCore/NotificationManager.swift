@@ -26,6 +26,19 @@ public final class NotificationManager {
         }
     }
 
+    /// Clears today's already-notified marker if a schedule mode change raised the target above worked hours.
+    public func resetNotifiedIfTargetNotMet(
+        for day: AttendanceDay,
+        policy: SchedulePolicy,
+        mode: DayScheduleMode,
+        now: Date
+    ) {
+        guard !day.meetsTarget(policy: policy, mode: mode, at: now) else { return }
+        if defaults.string(forKey: lastNotifiedDateKey) == day.dateString {
+            defaults.removeObject(forKey: lastNotifiedDateKey)
+        }
+    }
+
     /// Fires an immediate notification if the active punch already reached target (macOS live loop).
     public func notifyTargetReachedIfNeeded(
         for day: AttendanceDay,

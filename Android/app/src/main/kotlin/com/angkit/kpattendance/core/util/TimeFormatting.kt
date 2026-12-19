@@ -42,6 +42,18 @@ object TimeFormatting {
         }
     }
 
+    /** Formats seconds compactly as `4h`, `7h`, or `4h 30m`. */
+    fun compactHoursMinutes(seconds: Double): String {
+        val totalMinutes = maxOf(0L, (seconds / 60.0).roundToLong())
+        val h = totalMinutes / 60
+        val m = totalMinutes % 60
+        return when {
+            h == 0L -> "${m}m"
+            m == 0L -> "${h}h"
+            else -> "${h}h ${m}m"
+        }
+    }
+
     /** Formats signed balance seconds as `+1h 24m` or `-0h 35m`. */
     fun signedHoursMinutes(seconds: Double): String {
         val sign = if (seconds >= 0) "+" else "-"

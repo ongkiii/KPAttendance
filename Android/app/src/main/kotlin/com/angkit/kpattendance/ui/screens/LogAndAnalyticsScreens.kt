@@ -2,6 +2,7 @@ package com.angkit.kpattendance.ui.screens
 
 import android.content.Intent
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -16,15 +17,19 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.ChevronLeft
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
@@ -32,6 +37,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
@@ -48,11 +54,14 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
+import com.angkit.kpattendance.core.model.AttendanceDay
+import com.angkit.kpattendance.core.model.DayScheduleMode
 import com.angkit.kpattendance.core.util.TimeFormatting
 import com.angkit.kpattendance.ui.AttendanceUiState
 import com.angkit.kpattendance.ui.components.BalanceDeviationBarChart
 import com.angkit.kpattendance.ui.components.BarChartPoint
 import com.angkit.kpattendance.ui.theme.KPAttendanceTheme
+import com.angkit.kpattendance.ui.theme.KpBlue
 import com.angkit.kpattendance.ui.theme.KpGreen
 import com.angkit.kpattendance.ui.theme.KpOrange
 import com.angkit.kpattendance.ui.theme.KpRed
@@ -70,6 +79,7 @@ fun LogScreen(
     state: AttendanceUiState,
     onStepMonth: (Int) -> Unit,
     onRefresh: () -> Unit,
+    onSetDayMode: (AttendanceDay, DayScheduleMode) -> Unit,
     onExportCsv: () -> String
 ) {
     val context = LocalContext.current
@@ -191,22 +201,73 @@ fun LogScreen(
                     val target = state.policy.targetSeconds(day.dateMillis, mode)
                     val worked = day.workedDurationSeconds(state.nowMillis, state.policy, mode)
                     val met = day.meetsTarget(state.policy, mode, state.nowMillis)
+                    val isSat = state.policy.isSaturday(day.dateMillis)
+                    val selectableModes = state.policy.availableModes(day.dateMillis)
+                    var menuExpanded by remember { mutableStateOf(false) }
 
                     Card(
+                        onClick = {
+                            if (selectableModes.isNotEmpty()) {
+                                menuExpanded = true
+                            }
+                        },
+                        enabled = selectableModes.isNotEmpty(),
                         shape = RoundedCornerShape(12.dp),
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                        colors = CardDefaults.cardColors(
+                            containerColor = MaterialTheme.colorScheme.surface,
+                            disabledContainerColor = MaterialTheme.colorScheme.surface
+                        )
                     ) {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 14.dp, vertical = 12.dp),
+                                .padding(start = 14.dp, end = 6.dp, top = 12.dp, bottom = 12.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                Text(
-                                    text = TimeFormatting.shortDate(day.dateMillis),
-                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold)
-                                )
+                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Text(
+                                        text = TimeFormatting.shortDate(day.dateMillis),
+                                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold)
+                                    )
+                                    if (isSat) {
+                                        val isFull = mode == DayScheduleMode.FULL_DAY
+                                        Surface(
+                                            shape = RoundedCornerShape(50),
+                                            color = if (isFull) {
+                                                KpBlue.copy(alpha = 0.14f)
+                                            } else {
+                                                MaterialTheme.colorScheme.surfaceVariant
+                                            }
+                                        ) {
+                                            Text(
+                                                text = if (isFull) {
+                                                    "Full ${TimeFormatting.compactHoursMinutes(state.policy.weekdayTargetSeconds)}"
+                                                } else {
+                                                    "Sat ${TimeFormatting.compactHoursMinutes(state.policy.saturdayTargetSeconds)}"
+                                                },
+                                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                                color = if (isFull) KpBlue else MaterialTheme.colorScheme.onSurfaceVariant,
+                                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                                            )
+                                        }
+                                    } else if (mode != DayScheduleMode.STANDARD) {
+                                        Surface(
+                                            shape = RoundedCornerShape(50),
+                                            color = KpBlue.copy(alpha = 0.14f)
+                                        ) {
+                                            Text(
+                                                text = mode.shortLabel,
+                                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                                color = KpBlue,
+                                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                                            )
+                                        }
+                                    }
+                                }
                                 val sub = if (day.inMillis != null) {
                                     val outStr = day.outMillis?.let { TimeFormatting.timeOfDay12h(it) } ?: "Active"
                                     "${TimeFormatting.timeOfDay12h(day.inMillis)} → $outStr"
@@ -237,6 +298,50 @@ fun LogScreen(
                                         style = MaterialTheme.typography.labelSmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
+                                }
+                            }
+
+                            if (selectableModes.isNotEmpty()) {
+                                Box {
+                                    IconButton(onClick = { menuExpanded = true }) {
+                                        Icon(
+                                            imageVector = Icons.Default.MoreVert,
+                                            contentDescription = "Day schedule options",
+                                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                    DropdownMenu(
+                                        expanded = menuExpanded,
+                                        onDismissRequest = { menuExpanded = false }
+                                    ) {
+                                        selectableModes.forEach { m ->
+                                            val labelText = if (isSat) {
+                                                if (m == DayScheduleMode.FULL_DAY) {
+                                                    "Convert to Full Day (${TimeFormatting.compactHoursMinutes(state.policy.weekdayTargetSeconds)})"
+                                                } else {
+                                                    "Saturday Default (${TimeFormatting.compactHoursMinutes(state.policy.saturdayTargetSeconds)})"
+                                                }
+                                            } else {
+                                                m.labelFor(day.dateMillis, state.policy)
+                                            }
+                                            DropdownMenuItem(
+                                                text = { Text(labelText) },
+                                                trailingIcon = if (m == mode) {
+                                                    {
+                                                        Icon(
+                                                            imageVector = Icons.Default.Check,
+                                                            contentDescription = null,
+                                                            tint = KpBlue
+                                                        )
+                                                    }
+                                                } else null,
+                                                onClick = {
+                                                    menuExpanded = false
+                                                    onSetDayMode(day, m)
+                                                }
+                                            )
+                                        }
+                                    }
                                 }
                             }
                         }

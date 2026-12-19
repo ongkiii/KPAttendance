@@ -149,7 +149,7 @@ public struct AttendanceDay: Identifiable, Equatable, Codable, Sendable {
         policy: SchedulePolicy = .default,
         mode: DayScheduleMode = .standard
     ) -> TimeInterval {
-        if let reportedDuration, status != .inProgress, mode == .standard {
+        if let reportedDuration, status != .inProgress, (mode == .standard || mode == .fullDay) {
             return max(0, reportedDuration)
         }
         if let effectiveStart = effectiveCountingStartDate(policy: policy, mode: mode) {

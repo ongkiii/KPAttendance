@@ -27,10 +27,21 @@ public sealed class AttendanceParseException(AttendanceParseErrorKind kind, stri
     };
 }
 
+public sealed record WorkDiaryPunchEntry(string DateString, DateTimeOffset? InDate, DateTimeOffset? OutDate);
+
 public static partial class AttendanceHtmlParser
 {
     private sealed record HtmlInputTag(string Id, string Name, string Value);
     private sealed record HtmlTableRow(IReadOnlyList<string> Cells, long? InlinePunchInMillis);
+
+    [GeneratedRegex(@"(?<!\d)(\d{2})/(\d{2})/(\d{4})(?!\d)")]
+    private static partial Regex WorkDiaryDateRegex();
+
+    [GeneratedRegex(@"\bIn\s*:\s*(\d{1,2}:\d{2}(?::\d{2})?\s*(?:AM|PM)|\d{1,2}:\d{2}(?::\d{2})?)", RegexOptions.IgnoreCase)]
+    private static partial Regex WorkDiaryInRegex();
+
+    [GeneratedRegex(@"\bOut\s*:\s*(\d{1,2}:\d{2}(?::\d{2})?\s*(?:AM|PM)|\d{1,2}:\d{2}(?::\d{2})?)", RegexOptions.IgnoreCase)]
+    private static partial Regex WorkDiaryOutRegex();
 
     [GeneratedRegex(@"<!--[\s\S]*?-->|<script\b[^>]*>[\s\S]*?</script>|<style\b[^>]*>[\s\S]*?</style>", RegexOptions.IgnoreCase)]
     private static partial Regex NoiseBlocksRegex();
@@ -133,6 +144,147 @@ public static partial class AttendanceHtmlParser
             Year: year,
             MonthIndex: monthIndex,
             Source: AttendanceDataSource.KnowledgePro);
+    }
+
+    /// <summary>Parses KnowledgePro employeeWorkDiary.do week cells (dd/MM/yyyy, In : hh:mm AM, Out : hh:mm PM).</summary>
+    public static IReadOnlyDictionary<string, WorkDiaryPunchEntry> ParseWorkDiaryPunchTimes(string html)
+    {
+        if (IsLoginPage(html))
+        {
+            throw new AttendanceParseException(AttendanceParseErrorKind.SessionExpired);
+        }
+
+        var cleaned = StripNoiseBlocks(html);
+        var tables = ExtractIsolatedTables(cleaned);
+        if (tables.Count == 0)
+        {
+            return new Dictionary<string, WorkDiaryPunchEntry>(StringComparer.Ordinal);
+        }
+
+        var entries = new Dictionary<string, WorkDiaryPunchEntry>(StringComparer.Ordinal);
+        foreach (var tableHtml in tables)
+        {
+            foreach (var row in ExtractRows(tableHtml))
+            {
+                foreach (var cell in row.Cells)
+                {
+                    var dateMatch = WorkDiaryDateRegex().Match(cell);
+                    if (!dateMatch.Success) continue;
+
+                    var normalizedDate = $"{dateMatch.Groups[1].Value}-{dateMatch.Groups[2].Value}-{dateMatch.Groups[3].Value}";
+                    if (!IstTime.TryParseDateDdMmYyyy(normalizedDate, out _)) continue;
+
+                    DateTimeOffset? inDate = null;
+                    var inMatch = WorkDiaryInRegex().Match(cell);
+                    if (inMatch.Success)
+                    {
+                        inDate = ParseWorkDiaryDateTime(normalizedDate, inMatch.Groups[1].Value);
+                    }
+
+                    DateTimeOffset? outDate = null;
+                    var outMatch = WorkDiaryOutRegex().Match(cell);
+                    if (outMatch.Success)
+                    {
+                        outDate = ParseWorkDiaryDateTime(normalizedDate, outMatch.Groups[1].Value);
+                    }
+
+                    if (inDate is not null || outDate is not null)
+                    {
+                        entries[normalizedDate] = new WorkDiaryPunchEntry(normalizedDate, inDate, outDate);
+                    }
+                }
+            }
+        }
+
+        return entries;
+    }
+
+    public static bool NeedsWorkDiaryOutTimeBackfill(AttendanceSnapshot snapshot, DateTimeOffset? referenceNow = null)
+    {
+        var now = IstTime.ToIst(referenceNow ?? IstTime.Now);
+        foreach (var day in snapshot.Days)
+        {
+            if (day.InDate is null || day.OutDate is not null) continue;
+            if (day.Status.Kind is not (AttendanceStatusKind.InProgress or AttendanceStatusKind.Partial)) continue;
+            if (Math.Abs((now - day.Date).TotalDays) <= 7.0) return true;
+        }
+        return false;
+    }
+
+    public static AttendanceSnapshot MergeWorkDiaryPunchTimes(
+        AttendanceSnapshot snapshot,
+        IReadOnlyDictionary<string, WorkDiaryPunchEntry> diaryTimesByDate)
+    {
+        if (diaryTimesByDate.Count == 0) return snapshot;
+
+        bool changed = false;
+        var updatedDays = new List<AttendanceDay>(snapshot.Days.Count);
+
+        foreach (var day in snapshot.Days)
+        {
+            if (day.OutDate is not null ||
+                !diaryTimesByDate.TryGetValue(day.DateString, out var diary) ||
+                diary.OutDate is not { } diaryOut ||
+                (day.InDate ?? diary.InDate) is not { } resolvedIn ||
+                (diaryOut - resolvedIn).TotalSeconds < -60)
+            {
+                updatedDays.Add(day);
+                continue;
+            }
+
+            var finalOut = diaryOut >= resolvedIn ? diaryOut : resolvedIn;
+            var updatedOutText = TimeFormatting.TimeOfDay24h(finalOut);
+            var updatedTotalText = string.IsNullOrEmpty(day.TotalHoursText) || day.TotalHoursText == "-"
+                ? TimeFormatting.Hms(Math.Max(0, (finalOut - resolvedIn).TotalSeconds))
+                : day.TotalHoursText;
+            var updatedStatus = day.Status.Kind is AttendanceStatusKind.InProgress or AttendanceStatusKind.Partial
+                ? AttendanceStatus.Present
+                : day.Status;
+            var updatedRawStatus = string.IsNullOrEmpty(day.RawStatusText) || day.RawStatusText == "-"
+                ? "Present"
+                : day.RawStatusText;
+
+            changed = true;
+            updatedDays.Add(day with
+            {
+                OutTimeText = updatedOutText,
+                TotalHoursText = updatedTotalText,
+                RawStatusText = updatedRawStatus,
+                InDate = resolvedIn,
+                OutDate = finalOut,
+                Status = updatedStatus
+            });
+        }
+
+        return changed ? snapshot with { Days = updatedDays } : snapshot;
+    }
+
+    private static DateTimeOffset? ParseWorkDiaryDateTime(string dateString, string timeText)
+    {
+        var normalized = CleanWhitespace(timeText).ToUpperInvariant();
+        if (string.IsNullOrEmpty(normalized) || normalized == "-") return null;
+
+        var combined = $"{dateString} {normalized}";
+        string[] formats =
+        [
+            "dd-MM-yyyy hh:mm:ss tt",
+            "dd-MM-yyyy h:mm:ss tt",
+            "dd-MM-yyyy hh:mm tt",
+            "dd-MM-yyyy h:mm tt",
+            "dd-MM-yyyy HH:mm:ss",
+            "dd-MM-yyyy HH:mm"
+        ];
+        if (DateTime.TryParseExact(
+                combined,
+                formats,
+                CultureInfo.InvariantCulture,
+                DateTimeStyles.AllowWhiteSpaces,
+                out var dt))
+        {
+            return new DateTimeOffset(dt.Year, dt.Month, dt.Day, dt.Hour, dt.Minute, dt.Second, IstTime.Offset);
+        }
+
+        return null;
     }
 
     private static string StripNoiseBlocks(string html) =>

@@ -63,7 +63,7 @@
                     Visibility="{Binding HasPayError, Converter={StaticResource BoolToVis}}">
                 <DockPanel LastChildFill="True">
                     <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
-                        <Button Content="Connect ESPro Backup"
+                        <Button Content="{Binding ConnectEsproButtonLabel}"
                                 Style="{StaticResource PrimaryButtonStyle}"
                                 Padding="10,5"
                                 FontSize="12"

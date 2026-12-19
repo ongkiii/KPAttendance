@@ -123,6 +123,18 @@
                         </UniformGrid>
                     </Border>
 
+                    <!-- Saturday Full-Day Override Switch -->
+                    <Border Background="#120F172A"
+                            CornerRadius="8"
+                            Padding="2"
+                            Margin="0,10,0,0"
+                            Visibility="{Binding ShowTodaySaturdayModePicker, Converter={StaticResource BoolToVis}}">
+                        <UniformGrid Columns="2">
+                            <RadioButton Content="{Binding TodaySatDefaultLabel}" Style="{StaticResource SegmentedRadioStyle}" GroupName="TraySatMode" IsChecked="{Binding IsTodayModeStandard}" />
+                            <RadioButton Content="{Binding TodaySatFullDayLabel}" Style="{StaticResource SegmentedRadioStyle}" GroupName="TraySatMode" IsChecked="{Binding IsTodayModeFullDay}" />
+                        </UniformGrid>
+                    </Border>
+
                     <!-- Winter Timings Pill -->
                     <ToggleButton Content="{Binding WinterTrayLabel}"
                                   IsChecked="{Binding WinterTimingsEnabled}"

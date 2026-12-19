@@ -39,6 +39,50 @@ struct KPAttendanceCoreTests {
         #expect(policy.isSunday(sunday))
     }
 
+    @Test("Saturday converted to Full Day requires 7h and updates target punch-out and stats")
+    func saturdayConvertedToFullDay7h() {
+        let policy = SchedulePolicy.default
+        let dec19Sat = makeISTDate(year: 2026, month: 12, day: 19)
+        let inTime = makeISTDate(year: 2026, month: 12, day: 19, hour: 9, minute: 10)
+        let checkTime = makeISTDate(year: 2026, month: 12, day: 19, hour: 15, minute: 30)
+
+        #expect(policy.isSaturday(dec19Sat))
+        #expect(policy.targetSeconds(for: dec19Sat, mode: .standard) == 4 * 3600)
+        #expect(policy.targetSeconds(for: dec19Sat, mode: .fullDay) == 7 * 3600)
+        #expect(policy.availableModes(for: dec19Sat) == [.standard, .fullDay])
+        #expect(policy.resolvedMode(.fullDay, on: dec19Sat) == .fullDay)
+        #expect(policy.resolvedMode(.forenoonHalfDay, on: dec19Sat) == .standard)
+
+        let satDay = AttendanceDay(
+            dateString: "19-12-2026",
+            date: dec19Sat,
+            inTimeText: "09:10:00",
+            outTimeText: "-",
+            totalHoursText: "",
+            rawStatusText: "-",
+            inDate: inTime,
+            outDate: nil,
+            reportedDuration: nil,
+            status: .inProgress
+        )
+
+        // Worked = 6h 20m at 3:30 PM -> meets 4h default, but -40m short of 7h Full Day
+        #expect(satDay.meetsTarget(policy: policy, mode: .standard, at: checkTime))
+        #expect(!satDay.meetsTarget(policy: policy, mode: .fullDay, at: checkTime))
+        #expect(satDay.targetPunchOutDate(policy: policy, mode: .fullDay) == makeISTDate(year: 2026, month: 12, day: 19, hour: 16, minute: 10))
+        let fullDelta = satDay.deltaSeconds(policy: policy, mode: .fullDay, at: checkTime)
+        #expect(fullDelta == -(40 * 60))
+
+        let stats = MonthStats.compute(
+            from: [satDay],
+            policy: policy,
+            modeLookup: { _ in .fullDay },
+            at: checkTime
+        )
+        #expect(stats.totalTargetSeconds == 7 * 3600)
+        #expect(stats.targetMetDays == 0)
+    }
+
     @Test("Form URL encoding escapes @, +, and spaces cleanly")
     func formURLEncodingPreservesPlusAndAtSafely() {
         let encoded = KnowledgeProClient.encodeFormURLEncoded([
@@ -140,16 +184,17 @@ struct KPAttendanceCoreTests {
         // Server punchInTimeMilliSec is 08:45:00 IST -> 12:00:00 - 08:45:00 = 3h 15m
         #expect(abs(today.workedDuration(at: now) - Double(3 * 3600 + 15 * 60)) < 1)
 
-        // Saturday rule: 4h minimum from 08:45:00 -> target punch out 12:45:00 IST
+        // Saturday rule: 4h minimum; with NCR Winter floor (08:45 AM) -> target punch out 12:45:00 IST
+        let ncrWinterPolicy = SchedulePolicy(winterTimingsEnabled: true)
         let expectedTargetOut = makeISTDate(year: 2026, month: 12, day: 5, hour: 12, minute: 45, second: 0)
-        #expect(today.targetPunchOutDate(policy: .default) == expectedTargetOut)
-        #expect(!today.meetsTarget(policy: .default, at: now))
+        #expect(today.targetPunchOutDate(policy: ncrWinterPolicy) == expectedTargetOut)
+        #expect(!today.meetsTarget(policy: ncrWinterPolicy, at: now))
 
         let friday = snapshot.days[1]
         #expect(friday.status == .present)
         #expect(friday.workedDuration(at: now) == Double(7 * 3600 + 20 * 60))
-        #expect(friday.meetsTarget(policy: .default, at: now))
-        #expect(abs((friday.deltaSeconds(policy: .default, at: now) ?? 0) - Double(20 * 60)) < 1)
+        #expect(friday.meetsTarget(policy: ncrWinterPolicy, at: now))
+        #expect(abs((friday.deltaSeconds(policy: ncrWinterPolicy, at: now) ?? 0) - Double(20 * 60)) < 1)
     }
 
     @Test("Parses previous month edge cases (Sunday, Holiday, Absent, Partial)")
@@ -695,5 +740,129 @@ struct KPAttendanceCoreTests {
         dec.dateDecodingStrategy = .iso8601
         let snap = try dec.decode(AttendanceSnapshot.self, from: Data(json.utf8))
         #expect(snap.source == .knowledgePro)
+    }
+
+    @Test("Custom campus punch-in timings and optional Christ NCR Winter shift")
+    func customCampusTimingsAndOptionalNCRWinter() {
+        #expect(!SchedulePolicy.default.winterTimingsEnabled)
+        #expect(SchedulePolicy.default.morningStartDisplay == "7:45 AM")
+        #expect(SchedulePolicy.default.fullDayOutWindowDisplay == "2:45 PM – 4:15 PM")
+
+        // e.g. Bangalore / Kengeri / Lavasa custom campus schedule: 8:30 AM floor, 9:30 AM cutoff, 1:00 PM afternoon
+        let campusPolicy = SchedulePolicy(
+            winterTimingsEnabled: false,
+            morningStartMinutesFromMidnight: 8 * 60 + 30,
+            morningCutoffMinutesFromMidnight: 9 * 60 + 30,
+            afternoonStartMinutesFromMidnight: 13 * 60
+        )
+        #expect(campusPolicy.morningStartDisplay == "8:30 AM")
+        #expect(campusPolicy.morningCutoffDisplay == "9:30 AM")
+        #expect(campusPolicy.afternoonStartDisplay == "1:00 PM")
+        #expect(campusPolicy.fullDayOutWindowDisplay == "3:30 PM – 4:30 PM")
+
+        let monDate = makeISTDate(year: 2026, month: 12, day: 14)
+        let earlyDay = AttendanceDay(
+            dateString: "14-12-2026",
+            date: monDate,
+            inTimeText: "08:10:00",
+            outTimeText: "-",
+            totalHoursText: "",
+            rawStatusText: "-",
+            inDate: makeISTDate(year: 2026, month: 12, day: 14, hour: 8, minute: 10),
+            outDate: nil,
+            reportedDuration: nil,
+            status: .inProgress
+        )
+        #expect(earlyDay.isClampedToCountingFloor(policy: campusPolicy, mode: .standard))
+        #expect(earlyDay.effectiveCountingStartDate(policy: campusPolicy, mode: .standard) == makeISTDate(year: 2026, month: 12, day: 14, hour: 8, minute: 30))
+        #expect(earlyDay.targetPunchOutDate(policy: campusPolicy, mode: .standard) == makeISTDate(year: 2026, month: 12, day: 14, hour: 15, minute: 30))
+
+        // Enabling NCR Winter adds +1 hr on top of base campus timings
+        var ncrWinter = campusPolicy
+        ncrWinter.winterTimingsEnabled = true
+        #expect(ncrWinter.morningStartDisplay == "9:30 AM")
+        #expect(ncrWinter.morningCutoffDisplay == "10:30 AM")
+        #expect(ncrWinter.afternoonStartDisplay == "2:00 PM")
+    }
+
+    @Test("Work Diary backfills missing Saturday punch-out time while attendance table still shows '-'")
+    func workDiaryBackfillsSaturdayOutTime() throws {
+        let now = makeISTDate(year: 2026, month: 12, day: 19, hour: 20, minute: 30, second: 0)
+        let attnHTML = """
+        <html><body>
+        <table width="100%">
+          <tr><td>Employee Id</td><td>1000001</td><td>Employee Name</td><td>DEMO FACULTY</td><td>Employee Code</td><td></td></tr>
+        </table>
+        <input type="hidden" id="presentTime" value="1797692400000">
+        <table width="100%">
+          <tbody>
+            <tr><td>Attendance Date</td><td>In Time</td><td>Out Time</td><td>Total Hours:</td><td>Attendance Status:</td></tr>
+            <tr>
+              <input type="hidden" name="punchInTimeMilliSec" value="1797651540000">
+              <td>19-12-2026</td><td>09:09:00</td><td>-</td><td></td><td>-</td>
+            </tr>
+            <tr>
+              <input type="hidden" name="punchInTimeMilliSec" value="-">
+              <td>18-12-2026</td><td>10:12:00</td><td>17:35:00</td><td>07:23:00</td><td>Present</td>
+            </tr>
+          </tbody>
+        </table>
+        </body></html>
+        """
+
+        let workDiaryHTML = """
+        <html><body>
+        <form name="employeeWorkDiaryForm">
+          <table><tr>
+            <!-- <td id="satTd"><div id="saturdayDate">19/12/2026</div></td> -->
+            <td style="border: 1px solid;" id=friTd class=workDiaryDay>
+              <div>In &nbsp;&nbsp;&nbsp;:&nbsp;10:12 AM</div>
+              <div id=fridayDate>18/12/2026</div>
+              <div id=friday>Friday</div>
+              <div>Out :&nbsp;05:35 PM</div>
+            </td>
+            <td style="border: 1px solid;" id=satTd class=workDiaryDay>
+              <div>In &nbsp;&nbsp;&nbsp;:&nbsp;09:09 AM</div>
+              <div id=saturdayDate>19/12/2026</div>
+              <div id=saturday>Saturday</div>
+              <div>Out :&nbsp;05:11 PM</div>
+            </td>
+            <td style="border: 1px solid;" id=sunTd>
+              <div id=sundayDate>20/12/2026</div>
+              <div id=sunday>Sunday</div>
+            </td>
+          </tr></table>
+        </form>
+        </body></html>
+        """
+
+        let rawSnap = try AttendanceHTMLParser.parseAttendancePage(html: attnHTML, year: 2026, monthIndex: 12, referenceNow: now)
+        #expect(rawSnap.days[0].status == .inProgress)
+        #expect(rawSnap.days[0].outDate == nil)
+        #expect(AttendanceHTMLParser.needsWorkDiaryOutTimeBackfill(snapshot: rawSnap, referenceNow: now))
+
+        let diaryEntries = try AttendanceHTMLParser.parseWorkDiaryPunchTimes(html: workDiaryHTML)
+        #expect(diaryEntries["19-12-2026"]?.outDate == makeISTDate(year: 2026, month: 12, day: 19, hour: 17, minute: 11))
+
+        let merged = AttendanceHTMLParser.mergeWorkDiaryPunchTimes(snapshot: rawSnap, diaryTimesByDate: diaryEntries)
+        let sat = merged.days[0]
+        #expect(sat.status == .present)
+        #expect(sat.outTimeText == "17:11:00")
+        #expect(sat.outDate == makeISTDate(year: 2026, month: 12, day: 19, hour: 17, minute: 11))
+        #expect(sat.workedDuration(at: now, policy: .default) == Double(8 * 3600 + 2 * 60))
+        #expect(!AttendanceHTMLParser.needsWorkDiaryOutTimeBackfill(snapshot: merged, referenceNow: now))
+
+        // If Work Diary has only In time (not punched out yet), day remains .inProgress
+        let partialDiaryHTML = """
+        <html><body><table><tr>
+          <td id=satTd><div>In : 09:09 AM</div><div id=saturdayDate>19/12/2026</div><div>Saturday</div></td>
+        </tr></table></body></html>
+        """
+        let stillRunning = AttendanceHTMLParser.mergeWorkDiaryPunchTimes(
+            snapshot: rawSnap,
+            diaryTimesByDate: try AttendanceHTMLParser.parseWorkDiaryPunchTimes(html: partialDiaryHTML)
+        )
+        #expect(stillRunning.days[0].status == .inProgress)
+        #expect(stillRunning.days[0].outDate == nil)
     }
 }

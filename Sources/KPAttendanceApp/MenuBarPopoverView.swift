@@ -154,8 +154,11 @@ struct MenuBarPopoverView: View {
 
                     VStack(alignment: .leading, spacing: 5) {
                         HStack {
-                            Text(isSaturday ? "Saturday • Min \(TimeFormatting.hoursMinutes(target))" :
-                                    (target > 0 ? "\(todayMode.shortLabel) • Min \(TimeFormatting.hoursMinutes(target))" : today.status.label))
+                            Text(isSaturday
+                                 ? (todayMode == .fullDay
+                                    ? "Saturday Full Day • Min \(TimeFormatting.hoursMinutes(target))"
+                                    : "Saturday • Min \(TimeFormatting.hoursMinutes(target))")
+                                 : (target > 0 ? "\(todayMode.shortLabel) • Min \(TimeFormatting.hoursMinutes(target))" : today.status.label))
                                 .font(.caption2.weight(.semibold))
                                 .foregroundStyle(.secondary)
                             Spacer()
@@ -208,13 +211,14 @@ struct MenuBarPopoverView: View {
                     }
                 }
 
-                if !isSaturday && !isSunday && today.inDate != nil {
+                let selectableModes = store.policy.availableModes(for: today.date)
+                if !selectableModes.isEmpty && today.inDate != nil {
                     Picker("Day Mode", selection: Binding(
                         get: { todayMode },
                         set: { store.setMode($0, for: today) }
                     )) {
-                        ForEach(DayScheduleMode.allCases) { mode in
-                            Text(mode.shortLabel).tag(mode)
+                        ForEach(selectableModes) { mode in
+                            Text(mode.label(for: today.date, policy: store.policy)).tag(mode)
                         }
                     }
                     .pickerStyle(.segmented)

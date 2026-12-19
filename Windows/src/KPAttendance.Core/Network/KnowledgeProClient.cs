@@ -314,6 +314,27 @@ public sealed class KnowledgeProClient : IDisposable
                 ct);
             var snapshot = AttendanceHtmlParser.ParseAttendancePage(html, now.Year, now.Month, IstTime.Now);
             _hasPrimedAttendanceSession = true;
+
+            if (AttendanceHtmlParser.NeedsWorkDiaryOutTimeBackfill(snapshot, IstTime.Now))
+            {
+                try
+                {
+                    var wdHtml = await PerformGetAsync(
+                        "employeeWorkDiary.do?method=initEmployeeWorkDiary&menuName=Work%20Diary&menuId=782&flag=false&otpRequired=null&otpInstance=null",
+                        ct);
+                    var diaryEntries = AttendanceHtmlParser.ParseWorkDiaryPunchTimes(wdHtml);
+                    return AttendanceHtmlParser.MergeWorkDiaryPunchTimes(snapshot, diaryEntries);
+                }
+                catch (AttendanceParseException parseEx) when (parseEx.Kind == AttendanceParseErrorKind.SessionExpired)
+                {
+                    throw;
+                }
+                catch
+                {
+                    return snapshot;
+                }
+            }
+
             return snapshot;
         }, ct);
     }

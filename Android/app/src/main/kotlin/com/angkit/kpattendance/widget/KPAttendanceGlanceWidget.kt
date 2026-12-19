@@ -279,8 +279,15 @@ class KPAttendanceGlanceWidget : GlanceAppWidget() {
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalAlignment = Alignment.CenterVertically
             ) {
+                val targetLabel = if (snap.targetSeconds > 0.0) {
+                    TimeFormatting.compactHoursMinutes(snap.targetSeconds)
+                } else if (snap.isSaturday) {
+                    "4h"
+                } else {
+                    "7h"
+                }
                 Text(
-                    text = if (snap.isSaturday) "Saturday • Min 4h" else "Weekday • Min 7h",
+                    text = if (snap.isSaturday) "Saturday • Min $targetLabel" else "Weekday • Min $targetLabel",
                     style = TextStyle(
                         color = ColorProvider(secondaryText),
                         fontSize = 11.sp,

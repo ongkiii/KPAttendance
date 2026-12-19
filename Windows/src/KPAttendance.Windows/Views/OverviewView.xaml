@@ -129,7 +129,7 @@
                                     <ToggleButton Content="{Binding WinterToggleLabel}"
                                                   IsChecked="{Binding WinterTimingsEnabled}"
                                                   Style="{StaticResource WinterPillToggleStyle}"
-                                                  ToolTip="Toggle Winter Timings (+1 hr: 08:45–10:15, Afternoon 1:15 PM)" />
+                                                  ToolTip="Toggle Winter Timings (+1 hr — Christ NCR campus only)" />
                                 </WrapPanel>
 
                                 <TextBlock Text="{Binding TodayTimerText}"
@@ -169,6 +169,25 @@
                                     <RadioButton Content="Full Day" Style="{StaticResource SegmentedRadioStyle}" GroupName="OverviewDayMode" IsChecked="{Binding IsTodayModeStandard}" />
                                     <RadioButton Content="Forenoon (4h)" Style="{StaticResource SegmentedRadioStyle}" GroupName="OverviewDayMode" IsChecked="{Binding IsTodayModeForenoon}" />
                                     <RadioButton Content="Afternoon (4h)" Style="{StaticResource SegmentedRadioStyle}" GroupName="OverviewDayMode" IsChecked="{Binding IsTodayModeAfternoon}" />
+                                </StackPanel>
+                            </Border>
+                        </StackPanel>
+
+                        <!-- Saturday Full-Day Override Control -->
+                        <StackPanel Orientation="Horizontal"
+                                    Margin="0,14,0,0"
+                                    VerticalAlignment="Center"
+                                    Visibility="{Binding ShowTodaySaturdayModePicker, Converter={StaticResource BoolToVis}}">
+                            <TextBlock Text="Day Type:"
+                                       Foreground="#5B6475"
+                                       FontSize="12"
+                                       FontWeight="Medium"
+                                       VerticalAlignment="Center"
+                                       Margin="0,0,10,0" />
+                            <Border Background="#100F172A" CornerRadius="8" Padding="2">
+                                <StackPanel Orientation="Horizontal">
+                                    <RadioButton Content="{Binding TodaySatDefaultLabel}" Style="{StaticResource SegmentedRadioStyle}" GroupName="OverviewSatMode" IsChecked="{Binding IsTodayModeStandard}" />
+                                    <RadioButton Content="{Binding TodaySatFullDayLabel}" Style="{StaticResource SegmentedRadioStyle}" GroupName="OverviewSatMode" IsChecked="{Binding IsTodayModeFullDay}" />
                                 </StackPanel>
                             </Border>
                         </StackPanel>

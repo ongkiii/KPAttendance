@@ -13,10 +13,10 @@ struct iOSSettingsView: View {
         NavigationStack {
             Form {
                 Section("Seasonal & Duration Rules") {
-                    Toggle("Winter Timings (+1 hr)", isOn: $store.policy.winterTimingsEnabled)
+                    Toggle("Winter Timings (+1 hr • Christ NCR only)", isOn: $store.policy.winterTimingsEnabled)
                     Text(store.policy.winterTimingsEnabled
-                         ? "Morning: 08:45 AM – 10:15 AM • Afternoon Half-Day: 1:15 PM"
-                         : "Morning: 07:45 AM – 09:15 AM • Afternoon Half-Day: 12:15 PM")
+                         ? "NCR Winter +1h active: Morning \(store.policy.morningStartDisplay) – \(store.policy.morningCutoffDisplay) • Afternoon: \(store.policy.afternoonStartDisplay)"
+                         : "Christ NCR only. Active: Morning \(store.policy.morningStartDisplay) – \(store.policy.morningCutoffDisplay) • Afternoon: \(store.policy.afternoonStartDisplay)")
                         .font(.caption)
                         .foregroundStyle(.secondary)
 
@@ -30,6 +30,60 @@ struct iOSSettingsView: View {
 
                     Stepper("Half-Day Min: \(TimeFormatting.hoursMinutes(TimeInterval(halfDayMin * 60)))", value: $halfDayMin, in: 60...480, step: 15)
                         .onChange(of: halfDayMin) { _, v in store.policy.halfDayTargetSeconds = TimeInterval(v * 60) }
+
+                    Button("Reset to Defaults (7h / 4h, 7:45 AM Start)") {
+                        weekdayMin = 420
+                        satMin = 240
+                        halfDayMin = 240
+                        store.policy = .default
+                    }
+                }
+
+                Section("Campus Punch-In Timings (Base)") {
+                    DatePicker(
+                        "Morning Start Floor",
+                        selection: baseTimeBinding(
+                            get: { store.policy.morningStartMinutesFromMidnight },
+                            set: { minutes in
+                                let clamped = min(max(minutes, 300), 720)
+                                store.policy.morningStartMinutesFromMidnight = clamped
+                                if store.policy.morningCutoffMinutesFromMidnight < clamped {
+                                    store.policy.morningCutoffMinutesFromMidnight = clamped
+                                }
+                            }
+                        ),
+                        displayedComponents: .hourAndMinute
+                    )
+                    .environment(\.timeZone, .ist)
+
+                    DatePicker(
+                        "Morning Flexi Cutoff",
+                        selection: baseTimeBinding(
+                            get: { store.policy.morningCutoffMinutesFromMidnight },
+                            set: { minutes in
+                                let minCutoff = store.policy.morningStartMinutesFromMidnight
+                                store.policy.morningCutoffMinutesFromMidnight = min(max(minutes, minCutoff), 840)
+                            }
+                        ),
+                        displayedComponents: .hourAndMinute
+                    )
+                    .environment(\.timeZone, .ist)
+
+                    DatePicker(
+                        "Afternoon Half-Day Start",
+                        selection: baseTimeBinding(
+                            get: { store.policy.afternoonStartMinutesFromMidnight },
+                            set: { minutes in
+                                store.policy.afternoonStartMinutesFromMidnight = min(max(minutes, 600), 1080)
+                            }
+                        ),
+                        displayedComponents: .hourAndMinute
+                    )
+                    .environment(\.timeZone, .ist)
+
+                    Text("Adjust base timings for your campus. NCR Winter Timings adds +1 hr on top of these times.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
                 }
 
                 Section("Portal Sync & Notifications") {
@@ -68,6 +122,21 @@ struct iOSSettingsView: View {
                 halfDayMin = Int((store.policy.halfDayTargetSeconds / 60).rounded())
             }
         }
+    }
+
+    private func baseTimeBinding(get: @escaping () -> Int, set: @escaping (Int) -> Void) -> Binding<Date> {
+        Binding(
+            get: {
+                let total = get()
+                let base = Calendar.ist.startOfDay(for: Date())
+                return Calendar.ist.date(byAdding: .minute, value: total, to: base) ?? base
+            },
+            set: { date in
+                let comps = Calendar.ist.dateComponents([.hour, .minute], from: date)
+                let minutes = (comps.hour ?? 0) * 60 + (comps.minute ?? 0)
+                set(minutes)
+            }
+        )
     }
 }
 

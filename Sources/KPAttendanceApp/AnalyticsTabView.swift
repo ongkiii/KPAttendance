@@ -40,6 +40,7 @@ struct AnalyticsTabView: View {
                 < $1.workedDuration(at: store.now, policy: store.policy, mode: store.mode(for: $1))
         }
         let earliestIn = punchedDays.compactMap(\.inDate).min { hourOfDay($0) < hourOfDay($1) }
+        let fullDaySats = saturdayPunches.filter { store.mode(for: $0) == .fullDay }.count
 
         return LazyVGrid(columns: [GridItem(.adaptive(minimum: 200, maximum: 320), spacing: 14)], spacing: 14) {
             AnalyticsMetricCard(
@@ -51,7 +52,9 @@ struct AnalyticsTabView: View {
             AnalyticsMetricCard(
                 title: "Saturday Average",
                 value: saturdayAvg.map { TimeFormatting.hoursMinutes($0) } ?? "—",
-                detail: "Target \(TimeFormatting.hoursMinutes(store.policy.saturdayTargetSeconds)) across \(saturdayPunches.count) Saturdays",
+                detail: fullDaySats > 0
+                    ? "\(saturdayPunches.count) Saturdays (\(fullDaySats) Full Day)"
+                    : "Target \(TimeFormatting.hoursMinutes(store.policy.saturdayTargetSeconds)) across \(saturdayPunches.count) Saturdays",
                 tint: AppTheme.offDayColor
             )
             AnalyticsMetricCard(

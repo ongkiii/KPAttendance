@@ -56,10 +56,10 @@ struct SettingsView: View {
                     store.policy.halfDayTargetSeconds = TimeInterval(newValue * 60)
                 }
 
-                Toggle("Winter Timings (+1 hr operational shift)", isOn: $store.policy.winterTimingsEnabled)
+                Toggle("Winter Timings (+1 hr • Christ NCR only)", isOn: $store.policy.winterTimingsEnabled)
                 Text(store.policy.winterTimingsEnabled
-                     ? "Active: Morning sign-in \(store.policy.morningStartDisplay) – \(store.policy.morningCutoffDisplay), full-day out 3:45 PM – 5:15 PM, afternoon half-day starts \(store.policy.afternoonStartDisplay)."
-                     : "Regular: Morning sign-in \(store.policy.morningStartDisplay) – \(store.policy.morningCutoffDisplay), afternoon half-day starts \(store.policy.afternoonStartDisplay).")
+                     ? "NCR Winter +1h active: Morning \(store.policy.morningStartDisplay) – \(store.policy.morningCutoffDisplay), full-day out \(store.policy.fullDayOutWindowDisplay), afternoon half-day \(store.policy.afternoonStartDisplay)."
+                     : "Christ NCR campus only. Standard timings: Morning \(store.policy.morningStartDisplay) – \(store.policy.morningCutoffDisplay), full-day out \(store.policy.fullDayOutWindowDisplay), afternoon half-day \(store.policy.afternoonStartDisplay).")
                     .font(.caption)
                     .foregroundStyle(.secondary)
 
@@ -68,12 +68,59 @@ struct SettingsView: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
 
-                Button("Reset to Defaults (7h Mon–Fri, 4h Sat/Half-Day, Winter +1h)") {
+                Button("Reset to Defaults (7h Mon–Fri, 4h Sat/Half-Day, 7:45 AM Start)") {
                     weekdayMinutes = 420
                     saturdayMinutes = 240
                     halfDayMinutes = 240
                     store.policy = .default
                 }
+            }
+
+            Section("Campus Punch-In & Shift Timings (Base)") {
+                DatePicker(
+                    "Morning Punch-In Floor",
+                    selection: baseTimeBinding(
+                        get: { store.policy.morningStartMinutesFromMidnight },
+                        set: { minutes in
+                            let clamped = min(max(minutes, 300), 720)
+                            store.policy.morningStartMinutesFromMidnight = clamped
+                            if store.policy.morningCutoffMinutesFromMidnight < clamped {
+                                store.policy.morningCutoffMinutesFromMidnight = clamped
+                            }
+                        }
+                    ),
+                    displayedComponents: .hourAndMinute
+                )
+                .environment(\.timeZone, .ist)
+
+                DatePicker(
+                    "Morning Flexi Cutoff",
+                    selection: baseTimeBinding(
+                        get: { store.policy.morningCutoffMinutesFromMidnight },
+                        set: { minutes in
+                            let minCutoff = store.policy.morningStartMinutesFromMidnight
+                            store.policy.morningCutoffMinutesFromMidnight = min(max(minutes, minCutoff), 840)
+                        }
+                    ),
+                    displayedComponents: .hourAndMinute
+                )
+                .environment(\.timeZone, .ist)
+
+                DatePicker(
+                    "Afternoon Half-Day Start",
+                    selection: baseTimeBinding(
+                        get: { store.policy.afternoonStartMinutesFromMidnight },
+                        set: { minutes in
+                            store.policy.afternoonStartMinutesFromMidnight = min(max(minutes, 600), 1080)
+                        }
+                    ),
+                    displayedComponents: .hourAndMinute
+                )
+                .environment(\.timeZone, .ist)
+
+                Text("Set your campus regular sign-in floor, flexi cutoff, and afternoon half-day start (IST). Enabling NCR Winter Timings adds +1 hr on top of these base times.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
             }
 
             Section("Menu Bar & Sync") {
@@ -179,6 +226,21 @@ struct SettingsView: View {
         .sheet(isPresented: $showESProSheet) {
             ESProWebSignInSheet(store: store)
         }
+    }
+
+    private func baseTimeBinding(get: @escaping () -> Int, set: @escaping (Int) -> Void) -> Binding<Date> {
+        Binding(
+            get: {
+                let total = get()
+                let base = Calendar.ist.startOfDay(for: Date())
+                return Calendar.ist.date(byAdding: .minute, value: total, to: base) ?? base
+            },
+            set: { date in
+                let comps = Calendar.ist.dateComponents([.hour, .minute], from: date)
+                let minutes = (comps.hour ?? 0) * 60 + (comps.minute ?? 0)
+                set(minutes)
+            }
+        )
     }
 }
 

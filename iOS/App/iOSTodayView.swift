@@ -56,8 +56,8 @@ struct iOSTodayView: View {
                                         .foregroundStyle(.secondary)
                                         .monospacedDigit()
                                 }
-                                if !store.hasESProBackupSession || store.esproNeedsReauthentication {
-                                    Button(store.esproNeedsReauthentication ? "Reconnect ESPro Backup" : "Connect ESPro Backup") {
+                                if !store.hasESProBackupSession || store.esproNeedsReauthentication || error.localizedCaseInsensitiveContains("espro") {
+                                    Button(store.hasESProBackupSession ? "Reconnect ESPro Backup" : "Connect ESPro Backup") {
                                         showESProSheet = true
                                     }
                                     .font(.caption2.weight(.semibold))
@@ -136,7 +136,11 @@ struct iOSTodayView: View {
                         Text(TimeFormatting.fullDate(today.date))
                             .font(.caption.weight(.semibold))
                             .foregroundStyle(.secondary)
-                        Text(isSat ? "Saturday • Min \(TimeFormatting.hoursMinutes(target))" : "\(todayMode.shortLabel) • Min \(TimeFormatting.hoursMinutes(target))")
+                        Text(isSat
+                             ? (todayMode == .fullDay
+                                ? "Saturday Full Day • Min \(TimeFormatting.hoursMinutes(target))"
+                                : "Saturday • Min \(TimeFormatting.hoursMinutes(target))")
+                             : "\(todayMode.shortLabel) • Min \(TimeFormatting.hoursMinutes(target))")
                             .font(.subheadline.weight(.semibold))
                     }
                     Spacer()
@@ -203,13 +207,14 @@ struct iOSTodayView: View {
                     Spacer()
                 }
 
-                if !isSat && !isSun && today.inDate != nil {
+                let selectableModes = store.policy.availableModes(for: today.date)
+                if !selectableModes.isEmpty && today.inDate != nil {
                     Picker("Day Mode", selection: Binding(
                         get: { todayMode },
                         set: { store.setMode($0, for: today) }
                     )) {
-                        ForEach(DayScheduleMode.allCases) { mode in
-                            Text(mode.shortLabel).tag(mode)
+                        ForEach(selectableModes) { mode in
+                            Text(mode.label(for: today.date, policy: store.policy)).tag(mode)
                         }
                     }
                     .pickerStyle(.segmented)
@@ -363,14 +368,14 @@ private struct iOSRulesSheet: View {
     var body: some View {
         NavigationStack {
             List {
-                Toggle("Winter Timings (+1 hr)", isOn: $policy.winterTimingsEnabled)
+                Toggle("Winter Timings (+1 hr • Christ NCR only)", isOn: $policy.winterTimingsEnabled)
                 Section("Weekday (Mon–Fri)") {
-                    Text("Full Day: 07:00:00 hours. Sign-In: \(policy.morningStartDisplay) – \(policy.morningCutoffDisplay).")
-                    Text("Forenoon Half-Day: 04:00:00 hours from \(policy.morningStartDisplay).")
-                    Text("Afternoon Half-Day: 04:00:00 hours starting \(policy.afternoonStartDisplay).")
+                    Text("Full Day: \(TimeFormatting.hms(policy.weekdayTargetSeconds)) hours. Sign-In: \(policy.morningStartDisplay) – \(policy.morningCutoffDisplay), Out: \(policy.fullDayOutWindowDisplay).")
+                    Text("Forenoon Half-Day: \(TimeFormatting.hms(policy.halfDayTargetSeconds)) hours from \(policy.morningStartDisplay).")
+                    Text("Afternoon Half-Day: \(TimeFormatting.hms(policy.halfDayTargetSeconds)) hours starting \(policy.afternoonStartDisplay).")
                 }
                 Section("Saturday") {
-                    Text("Half-day forenoon: 04:00:00 hours, sign-in \(policy.morningStartDisplay) – \(policy.morningCutoffDisplay).")
+                    Text("Half-day forenoon: \(TimeFormatting.hms(policy.saturdayTargetSeconds)) hours, sign-in \(policy.morningStartDisplay) – \(policy.morningCutoffDisplay) (or switch to Full Day in Logs).")
                 }
             }
             .navigationTitle("Attendance Rules")

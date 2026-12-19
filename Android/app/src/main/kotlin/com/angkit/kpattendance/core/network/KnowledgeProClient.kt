@@ -238,7 +238,23 @@ class KnowledgeProClient(
                 referenceNowMillis = IstTime.nowMillis()
             )
             hasPrimedAttendanceSession = true
-            snap
+
+            if (AttendanceHtmlParser.needsWorkDiaryOutTimeBackfill(snap, IstTime.nowMillis())) {
+                try {
+                    val wdHtml = performGetLocked(
+                        "${BASE_URL}employeeWorkDiary.do?method=initEmployeeWorkDiary&menuName=Work%20Diary&menuId=782&flag=false&otpRequired=null&otpInstance=null"
+                    )
+                    val diaryEntries = AttendanceHtmlParser.parseWorkDiaryPunchTimes(wdHtml)
+                    AttendanceHtmlParser.mergeWorkDiaryPunchTimes(snap, diaryEntries)
+                } catch (e: AttendanceParseException) {
+                    if (e.errorType == AttendanceParseErrorType.SESSION_EXPIRED) throw e
+                    snap
+                } catch (_: Throwable) {
+                    snap
+                }
+            } else {
+                snap
+            }
         }
     }
 

@@ -54,14 +54,16 @@ struct PayPeriodTabView: View {
 
                 if let error = payStore.errorMessage {
                     let countdown = payStore.nextRetryAt.map { max(0, Int(ceil($0.timeIntervalSince(store.now)))) }
+                    let esproFailed = error.localizedCaseInsensitiveContains("espro")
+                    let showESProButton = !store.hasESProBackupSession || payStore.esproNeedsReauthentication || esproFailed
                     ErrorBannerView(
                         message: error,
                         isSingleSessionConflict: error.lowercased().contains("another active session"),
                         retryCountdownSeconds: countdown,
-                        connectESProLabel: (!store.hasESProBackupSession || payStore.esproNeedsReauthentication)
-                            ? (payStore.esproNeedsReauthentication ? "Reconnect ESPro" : "Connect ESPro Backup")
+                        connectESProLabel: showESProButton
+                            ? (store.hasESProBackupSession ? "Reconnect ESPro" : "Connect ESPro Backup")
                             : nil,
-                        connectESProAction: (!store.hasESProBackupSession || payStore.esproNeedsReauthentication)
+                        connectESProAction: showESProButton
                             ? { showESProSheet = true }
                             : nil,
                         retryAction: {

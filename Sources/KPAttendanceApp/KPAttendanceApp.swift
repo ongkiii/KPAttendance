@@ -250,5 +250,8 @@ private struct DashboardContainerView: View {
         .onChange(of: store.policy) { _, _ in
             store.publishWidgetSnapshot(payPeriodEvaluation: payStore.evaluation)
         }
+        .onChange(of: store.dayModeOverrides) { _, _ in
+            store.publishWidgetSnapshot(payPeriodEvaluation: payStore.evaluation)
+        }
     }
 }

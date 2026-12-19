@@ -149,6 +149,9 @@ struct KPAttendanceiOSApp: App {
             .onChange(of: store.policy) { _, _ in
                 syncSharedWidgetsAndLiveActivity()
             }
+            .onChange(of: store.dayModeOverrides) { _, _ in
+                syncSharedWidgetsAndLiveActivity()
+            }
             .onChange(of: payStore.evaluation) { _, _ in
                 syncSharedWidgetsAndLiveActivity()
             }

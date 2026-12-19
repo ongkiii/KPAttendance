@@ -257,13 +257,29 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
     public string? ErrorMessage { get => _errorMessage; private set { if (SetField(ref _errorMessage, value)) RefreshAllComputed(); } }
     public bool HasError => !string.IsNullOrWhiteSpace(ErrorMessage);
     public bool IsSingleSessionConflict { get => _isSingleSessionConflict; private set => SetField(ref _isSingleSessionConflict, value); }
-    public bool HasEsproBackupSession { get => _hasEsproBackupSession; private set { if (SetField(ref _hasEsproBackupSession, value)) OnPropertyChanged(nameof(EsproStatusText)); } }
+    public bool HasEsproBackupSession
+    {
+        get => _hasEsproBackupSession;
+        private set
+        {
+            if (SetField(ref _hasEsproBackupSession, value))
+            {
+                OnPropertyChanged(nameof(EsproStatusText));
+                OnPropertyChanged(nameof(ShowConnectEsproAction));
+                OnPropertyChanged(nameof(ShowPayConnectEsproAction));
+                OnPropertyChanged(nameof(ConnectEsproButtonLabel));
+            }
+        }
+    }
     public string EsproUsername { get => _esproUsername; private set { if (SetField(ref _esproUsername, value)) OnPropertyChanged(nameof(EsproStatusText)); } }
     public bool EsproNeedsReauth { get => _esproNeedsReauth; private set { if (SetField(ref _esproNeedsReauth, value)) { OnPropertyChanged(nameof(EsproStatusText)); OnPropertyChanged(nameof(ShowConnectEsproAction)); } } }
     public bool IsUsingFallbackData { get => _isUsingFallbackData; private set { if (SetField(ref _isUsingFallbackData, value)) RefreshAllComputed(); } }
     public string? FallbackStatusMessage { get => _fallbackStatusMessage; private set => SetField(ref _fallbackStatusMessage, value); }
-    public bool ShowConnectEsproAction => !HasEsproBackupSession || EsproNeedsReauth;
-    public string ConnectEsproButtonLabel => EsproNeedsReauth ? "Reconnect ESPro" : "Connect ESPro Backup";
+    public bool ShowConnectEsproAction =>
+        !HasEsproBackupSession ||
+        EsproNeedsReauth ||
+        (!string.IsNullOrEmpty(ErrorMessage) && ErrorMessage.Contains("ESPro", StringComparison.OrdinalIgnoreCase));
+    public string ConnectEsproButtonLabel => HasEsproBackupSession ? "Reconnect ESPro" : "Connect ESPro Backup";
 
     public string EsproStatusText
     {
@@ -338,6 +354,87 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
             _settings.EnforceMorningStartFloor = value;
             SaveSettingsAndRefresh();
         }
+    }
+
+    public string BaseMorningStartDisplay
+    {
+        get => Policy.BaseMorningStartDisplay;
+        set
+        {
+            if (TimeFormatting.TryParseTimeMinutes(value, out var parsed))
+            {
+                int clamped = Math.Clamp(parsed, 300, 720);
+                _settings.MorningStartMinutesFromMidnight = clamped;
+                if (_settings.MorningCutoffMinutesFromMidnight < clamped)
+                {
+                    _settings.MorningCutoffMinutesFromMidnight = clamped;
+                }
+                SaveSettingsAndRefresh();
+            }
+            else
+            {
+                OnPropertyChanged();
+            }
+        }
+    }
+
+    public string BaseMorningCutoffDisplay
+    {
+        get => Policy.BaseMorningCutoffDisplay;
+        set
+        {
+            if (TimeFormatting.TryParseTimeMinutes(value, out var parsed))
+            {
+                int minCutoff = Math.Clamp(_settings.MorningStartMinutesFromMidnight, 300, 720);
+                _settings.MorningCutoffMinutesFromMidnight = Math.Clamp(parsed, minCutoff, 840);
+                SaveSettingsAndRefresh();
+            }
+            else
+            {
+                OnPropertyChanged();
+            }
+        }
+    }
+
+    public string BaseAfternoonStartDisplay
+    {
+        get => Policy.BaseAfternoonStartDisplay;
+        set
+        {
+            if (TimeFormatting.TryParseTimeMinutes(value, out var parsed))
+            {
+                _settings.AfternoonStartMinutesFromMidnight = Math.Clamp(parsed, 600, 1080);
+                SaveSettingsAndRefresh();
+            }
+            else
+            {
+                OnPropertyChanged();
+            }
+        }
+    }
+
+    public void AdjustMorningStartMinutes(int delta)
+    {
+        int clamped = Math.Clamp(_settings.MorningStartMinutesFromMidnight + delta, 300, 720);
+        _settings.MorningStartMinutesFromMidnight = clamped;
+        if (_settings.MorningCutoffMinutesFromMidnight < clamped)
+        {
+            _settings.MorningCutoffMinutesFromMidnight = clamped;
+        }
+        SaveSettingsAndRefresh();
+    }
+
+    public void AdjustMorningCutoffMinutes(int delta)
+    {
+        int minCutoff = Math.Clamp(_settings.MorningStartMinutesFromMidnight, 300, 720);
+        _settings.MorningCutoffMinutesFromMidnight = Math.Clamp(_settings.MorningCutoffMinutesFromMidnight + delta, minCutoff, 840);
+        SaveSettingsAndRefresh();
+    }
+
+    public void AdjustAfternoonStartMinutes(int delta)
+    {
+        _settings.AfternoonStartMinutesFromMidnight = Math.Clamp(_settings.AfternoonStartMinutesFromMidnight + delta, 600, 1080);
+        SaveSettingsAndRefresh();
     }
 
     public int AutoRefreshMinutes
@@ -534,6 +631,12 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
         set { if (value) TodayMode = DayScheduleMode.Standard; }
     }
 
+    public bool IsTodayModeFullDay
+    {
+        get => TodayMode == DayScheduleMode.FullDay;
+        set { if (value) TodayMode = DayScheduleMode.FullDay; }
+    }
+
     public bool IsTodayModeForenoon
     {
         get => TodayMode == DayScheduleMode.ForenoonHalfDay;
@@ -554,6 +657,18 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
             return !Policy.IsSaturday(t.Date) && !Policy.IsSunday(t.Date) && t.InDate is not null;
         }
     }
+
+    public bool ShowTodaySaturdayModePicker
+    {
+        get
+        {
+            if (TodayRecord is not { } t) return false;
+            return Policy.IsSaturday(t.Date) && t.InDate is not null;
+        }
+    }
+
+    public string TodaySatDefaultLabel => $"Saturday ({TimeFormatting.CompactHoursMinutes(Policy.SaturdayTargetSeconds)})";
+    public string TodaySatFullDayLabel => $"Full Day ({TimeFormatting.CompactHoursMinutes(Policy.WeekdayTargetSeconds)})";
 
     public string TodayHeaderDateText => TodayRecord is { } t
         ? $"Today — {TimeFormatting.FullDate(t.Date)}"
@@ -634,7 +749,9 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
             var target = Policy.TargetSeconds(today.Date, mode);
             if (target <= 0) return today.Status.Label;
             return Policy.IsSaturday(today.Date)
-                ? $"Saturday • Min {TimeFormatting.HoursMinutes(target)}"
+                ? (mode == DayScheduleMode.FullDay
+                    ? $"Saturday Full Day • Min {TimeFormatting.HoursMinutes(target)}"
+                    : $"Saturday • Min {TimeFormatting.HoursMinutes(target)}")
                 : $"{mode.ShortLabel()} • Min {TimeFormatting.HoursMinutes(target)}";
         }
     }
@@ -758,8 +875,8 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
         : $"Regular ({Policy.MorningStartDisplay}–{Policy.MorningCutoffDisplay})";
 
     public string SettingsTimingsCaption => WinterTimingsEnabled
-        ? $"Active: Morning sign-in {Policy.MorningStartDisplay} – {Policy.MorningCutoffDisplay}, full-day out 3:45 PM – 5:15 PM, afternoon half-day starts {Policy.AfternoonStartDisplay}."
-        : $"Regular: Morning sign-in {Policy.MorningStartDisplay} – {Policy.MorningCutoffDisplay}, afternoon half-day starts {Policy.AfternoonStartDisplay}.";
+        ? $"NCR Winter +1h active: Morning sign-in {Policy.MorningStartDisplay} – {Policy.MorningCutoffDisplay}, full-day out {Policy.FullDayOutWindowDisplay}, afternoon half-day starts {Policy.AfternoonStartDisplay}."
+        : $"Christ NCR campus only. Active timings: Morning sign-in {Policy.MorningStartDisplay} – {Policy.MorningCutoffDisplay}, full-day out {Policy.FullDayOutWindowDisplay}, afternoon half-day starts {Policy.AfternoonStartDisplay}.";
 
     public string SettingsMorningFloorToggleLabel => $"Enforce morning counting floor ({Policy.MorningStartDisplay})";
     public string SettingsMorningFloorCaption =>
@@ -842,8 +959,17 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
         }
     }
 
-    public string AnalyticsSaturdayDetail =>
-        $"Target {SaturdayMinDisplay} across {PunchedDaysAscending.Count(d => Policy.IsSaturday(d.Date))} Saturdays";
+    public string AnalyticsSaturdayDetail
+    {
+        get
+        {
+            var sats = PunchedDaysAscending.Where(d => Policy.IsSaturday(d.Date)).ToList();
+            int fullDayCount = sats.Count(d => GetMode(d) == DayScheduleMode.FullDay);
+            return fullDayCount > 0
+                ? $"{sats.Count} Saturdays ({fullDayCount} Full Day)"
+                : $"Target {SaturdayMinDisplay} across {sats.Count} Saturdays";
+        }
+    }
 
     public string AnalyticsLongestDay
     {
@@ -912,12 +1038,26 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
     public string PayCyclePillText => $"Cycle: 28th → 27th • Target {(int)_payConfig.TargetPercentage}%";
     public string PaySyncedText => _payLastSyncedAt is { } ts ? $"Synced {TimeFormatting.TimeOfDay12h(ts)}" : string.Empty;
     public bool IsPaySyncing { get => _isPaySyncing; private set => SetField(ref _isPaySyncing, value); }
-    public string? PayErrorMessage { get => _payErrorMessage; private set { if (SetField(ref _payErrorMessage, value)) OnPropertyChanged(nameof(HasPayError)); } }
+    public string? PayErrorMessage
+    {
+        get => _payErrorMessage;
+        private set
+        {
+            if (SetField(ref _payErrorMessage, value))
+            {
+                OnPropertyChanged(nameof(HasPayError));
+                OnPropertyChanged(nameof(ShowPayConnectEsproAction));
+            }
+        }
+    }
     public bool HasPayError => !string.IsNullOrWhiteSpace(PayErrorMessage);
     public bool PayUsingFallback { get => _payUsingFallback; private set => SetField(ref _payUsingFallback, value); }
     public string? PayFallbackStatusMessage { get => _payFallbackStatusMessage; private set => SetField(ref _payFallbackStatusMessage, value); }
     public bool PayEsproNeedsReauth { get => _payEsproNeedsReauth; private set { if (SetField(ref _payEsproNeedsReauth, value)) OnPropertyChanged(nameof(ShowPayConnectEsproAction)); } }
-    public bool ShowPayConnectEsproAction => !HasEsproBackupSession || PayEsproNeedsReauth;
+    public bool ShowPayConnectEsproAction =>
+        !HasEsproBackupSession ||
+        PayEsproNeedsReauth ||
+        (!string.IsNullOrEmpty(PayErrorMessage) && PayErrorMessage.Contains("ESPro", StringComparison.OrdinalIgnoreCase));
     public bool PayIsSingleSessionConflict => PayErrorMessage?.Contains("another active session", StringComparison.OrdinalIgnoreCase) == true;
     public string PayRetrySubtext => _payNextRetryAt is { } at
         ? $"Retrying automatically in {Math.Max(0, (int)Math.Ceiling((at - _now).TotalSeconds))}s…"
@@ -1477,21 +1617,23 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
         _refreshTimer.Start();
     }
 
-    public DayScheduleMode GetMode(AttendanceDay day)
-    {
-        if (Policy.IsSaturday(day.Date) || Policy.IsSunday(day.Date)) return DayScheduleMode.Standard;
-        return _settings.DayModeOverrides.GetValueOrDefault(day.DateString, DayScheduleMode.Standard);
-    }
+    public DayScheduleMode GetMode(AttendanceDay day) =>
+        Policy.ResolvedMode(_settings.DayModeOverrides.GetValueOrDefault(day.DateString, DayScheduleMode.Standard), day.Date);
 
     public void SetMode(DayScheduleMode mode, AttendanceDay day)
     {
-        if (mode == DayScheduleMode.Standard)
+        var resolved = Policy.ResolvedMode(mode, day.Date);
+        if (resolved == DayScheduleMode.Standard)
         {
             _settings.DayModeOverrides.Remove(day.DateString);
         }
         else
         {
-            _settings.DayModeOverrides[day.DateString] = mode;
+            _settings.DayModeOverrides[day.DateString] = resolved;
+        }
+        if (!day.MeetsTarget(Policy, resolved, _now) && _settings.LastNotifiedDateString == day.DateString)
+        {
+            _settings.LastNotifiedDateString = null;
         }
         SaveSettingsAndRefresh();
     }
@@ -1504,6 +1646,9 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
         _settings.HalfDayTargetSeconds = def.HalfDayTargetSeconds;
         _settings.EnforceMorningStartFloor = def.EnforceMorningStartFloor;
         _settings.WinterTimingsEnabled = def.WinterTimingsEnabled;
+        _settings.MorningStartMinutesFromMidnight = def.MorningStartMinutesFromMidnight;
+        _settings.MorningCutoffMinutesFromMidnight = def.MorningCutoffMinutesFromMidnight;
+        _settings.AfternoonStartMinutesFromMidnight = def.AfternoonStartMinutesFromMidnight;
         SaveSettingsAndRefresh();
     }
 
@@ -1933,8 +2078,16 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
         string workedStr = d.InDate is not null ? TimeFormatting.Hms(d.WorkedDurationSeconds(_now, Policy, mode)) : "—";
         string balStr = delta is { } del ? TimeFormatting.SignedHoursMinutes(del) : string.Empty;
         var balBrush = delta is { } d2 && d2 >= 0 ? UiPalette.MetGreenBrush : UiPalette.DeficitRedBrush;
+        bool isSat = Policy.IsSaturday(d.Date);
+        bool canSelect = !Policy.IsSunday(d.Date);
+        string modeChip = isSat
+            ? (mode == DayScheduleMode.FullDay
+                ? $"Full {TimeFormatting.CompactHoursMinutes(Policy.WeekdayTargetSeconds)}"
+                : $"Sat {TimeFormatting.CompactHoursMinutes(Policy.SaturdayTargetSeconds)}")
+            : (mode == DayScheduleMode.Standard ? string.Empty : mode.ShortLabel());
 
         return new DayRowItem(
+            d,
             d.DateString,
             TimeFormatting.ShortDate(d.Date),
             TimeFormatting.FullDate(d.Date),
@@ -1945,7 +2098,14 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
             d.Status.Label,
             UiPalette.FrozenBrush(color),
             UiPalette.Translucent(color, 34),
-            balBrush);
+            balBrush,
+            canSelect,
+            isSat,
+            mode,
+            modeChip,
+            isSat && mode == DayScheduleMode.FullDay,
+            $"Saturday Default ({TimeFormatting.CompactHoursMinutes(Policy.SaturdayTargetSeconds)})",
+            $"Convert to Full Day ({TimeFormatting.CompactHoursMinutes(Policy.WeekdayTargetSeconds)})");
     }
 
     private void RebuildPayPeriodLists()
@@ -2162,8 +2322,12 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
         OnPropertyChanged(nameof(HasTodayRecord));
         OnPropertyChanged(nameof(IsViewingCurrentMonthAndHasNoToday));
         OnPropertyChanged(nameof(ShowTodayDayModePicker));
+        OnPropertyChanged(nameof(ShowTodaySaturdayModePicker));
+        OnPropertyChanged(nameof(TodaySatDefaultLabel));
+        OnPropertyChanged(nameof(TodaySatFullDayLabel));
         OnPropertyChanged(nameof(TodayMode));
         OnPropertyChanged(nameof(IsTodayModeStandard));
+        OnPropertyChanged(nameof(IsTodayModeFullDay));
         OnPropertyChanged(nameof(IsTodayModeForenoon));
         OnPropertyChanged(nameof(IsTodayModeAfternoon));
         OnPropertyChanged(nameof(TodayHeaderDateText));
@@ -2189,6 +2353,9 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
         OnPropertyChanged(nameof(MorningCutoffPillText));
         OnPropertyChanged(nameof(WinterTimingsEnabled));
         OnPropertyChanged(nameof(EnforceMorningStartFloor));
+        OnPropertyChanged(nameof(BaseMorningStartDisplay));
+        OnPropertyChanged(nameof(BaseMorningCutoffDisplay));
+        OnPropertyChanged(nameof(BaseAfternoonStartDisplay));
         OnPropertyChanged(nameof(WeekdayMinutes));
         OnPropertyChanged(nameof(SaturdayMinutes));
         OnPropertyChanged(nameof(HalfDayMinutes));

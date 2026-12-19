@@ -1,6 +1,7 @@
 package com.angkit.kpattendance.core.model
 
 import com.angkit.kpattendance.core.util.IstTime
+import com.angkit.kpattendance.core.util.TimeFormatting
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import java.time.DayOfWeek
@@ -89,8 +90,20 @@ sealed interface AttendanceStatus {
 @Serializable
 enum class DayScheduleMode(val shortLabel: String) {
     STANDARD("Full Day"),
+    FULL_DAY("Full Day (7h)"),
     FORENOON_HALF_DAY("Forenoon (4h)"),
-    AFTERNOON_HALF_DAY("Afternoon (4h)")
+    AFTERNOON_HALF_DAY("Afternoon (4h)");
+
+    fun labelFor(dayMillis: Long, policy: SchedulePolicy): String {
+        if (policy.isSaturday(dayMillis)) {
+            return when (this) {
+                STANDARD -> "Saturday (${TimeFormatting.compactHoursMinutes(policy.saturdayTargetSeconds)})"
+                FULL_DAY -> "Full Day (${TimeFormatting.compactHoursMinutes(policy.weekdayTargetSeconds)})"
+                FORENOON_HALF_DAY, AFTERNOON_HALF_DAY -> shortLabel
+            }
+        }
+        return if (this == FULL_DAY) "Full Day" else shortLabel
+    }
 }
 
 @Serializable
@@ -99,8 +112,8 @@ data class SchedulePolicy(
     val saturdayTargetSeconds: Double = 4 * 3600.0,
     val halfDayTargetSeconds: Double = 4 * 3600.0,
     val enforceMorningStartFloor: Boolean = true,
-    /** When true, shifts operational timings by +1 hour (Winter Timings: 08:45–10:15, Afternoon 1:15 PM). */
-    val winterTimingsEnabled: Boolean = true,
+    /** When true, shifts operational timings by +1 hour (Christ NCR Winter Timings). */
+    val winterTimingsEnabled: Boolean = false,
     val morningStartMinutesFromMidnight: Int = 7 * 60 + 45,
     val morningCutoffMinutesFromMidnight: Int = 9 * 60 + 15,
     val afternoonStartMinutesFromMidnight: Int = 12 * 60 + 15
@@ -126,20 +139,64 @@ data class SchedulePolicy(
     val afternoonStartDisplay: String
         get() = formatMinutes12h(effectiveAfternoonStartMinutes)
 
+    val baseMorningStartDisplay: String
+        get() = formatMinutes12h(morningStartMinutesFromMidnight)
+
+    val baseMorningCutoffDisplay: String
+        get() = formatMinutes12h(morningCutoffMinutesFromMidnight)
+
+    val baseAfternoonStartDisplay: String
+        get() = formatMinutes12h(afternoonStartMinutesFromMidnight)
+
+    val fullDayOutWindowDisplay: String
+        get() {
+            val targetMinutes = (weekdayTargetSeconds / 60.0).toInt()
+            val outStart = formatMinutes12h(effectiveMorningStartMinutes + targetMinutes)
+            val outEnd = formatMinutes12h(effectiveMorningCutoffMinutes + targetMinutes)
+            return "$outStart – $outEnd"
+        }
+
     fun targetSeconds(dayMillis: Long, mode: DayScheduleMode = DayScheduleMode.STANDARD): Double {
         val dow = IstTime.localDate(dayMillis).dayOfWeek
         if (dow == DayOfWeek.SUNDAY) return 0.0
-        if (dow == DayOfWeek.SATURDAY) return saturdayTargetSeconds
+        if (dow == DayOfWeek.SATURDAY) {
+            return when (mode) {
+                DayScheduleMode.FULL_DAY -> weekdayTargetSeconds
+                DayScheduleMode.FORENOON_HALF_DAY, DayScheduleMode.AFTERNOON_HALF_DAY -> halfDayTargetSeconds
+                DayScheduleMode.STANDARD -> saturdayTargetSeconds
+            }
+        }
         return when (mode) {
-            DayScheduleMode.STANDARD -> weekdayTargetSeconds
+            DayScheduleMode.STANDARD, DayScheduleMode.FULL_DAY -> weekdayTargetSeconds
             DayScheduleMode.FORENOON_HALF_DAY, DayScheduleMode.AFTERNOON_HALF_DAY -> halfDayTargetSeconds
+        }
+    }
+
+    fun availableModes(dayMillis: Long): List<DayScheduleMode> = when (IstTime.localDate(dayMillis).dayOfWeek) {
+        DayOfWeek.SUNDAY -> emptyList()
+        DayOfWeek.SATURDAY -> listOf(DayScheduleMode.STANDARD, DayScheduleMode.FULL_DAY)
+        else -> listOf(
+            DayScheduleMode.STANDARD,
+            DayScheduleMode.FORENOON_HALF_DAY,
+            DayScheduleMode.AFTERNOON_HALF_DAY
+        )
+    }
+
+    fun resolvedMode(storedMode: DayScheduleMode?, dayMillis: Long): DayScheduleMode {
+        return when (IstTime.localDate(dayMillis).dayOfWeek) {
+            DayOfWeek.SUNDAY -> DayScheduleMode.STANDARD
+            DayOfWeek.SATURDAY -> if (storedMode == DayScheduleMode.FULL_DAY) DayScheduleMode.FULL_DAY else DayScheduleMode.STANDARD
+            else -> when (storedMode) {
+                DayScheduleMode.FORENOON_HALF_DAY, DayScheduleMode.AFTERNOON_HALF_DAY -> storedMode
+                else -> DayScheduleMode.STANDARD
+            }
         }
     }
 
     fun countingStartFloorMillis(dayMillis: Long, mode: DayScheduleMode = DayScheduleMode.STANDARD): Long? {
         val dayStart = IstTime.startOfDayMillis(dayMillis)
         return when (mode) {
-            DayScheduleMode.STANDARD, DayScheduleMode.FORENOON_HALF_DAY -> {
+            DayScheduleMode.STANDARD, DayScheduleMode.FULL_DAY, DayScheduleMode.FORENOON_HALF_DAY -> {
                 if (!enforceMorningStartFloor) null
                 else dayStart + effectiveMorningStartMinutes * 60_000L
             }
@@ -159,7 +216,7 @@ data class SchedulePolicy(
     companion object {
         val DEFAULT = SchedulePolicy()
 
-        private fun formatMinutes12h(minutes: Int): String {
+        fun formatMinutes12h(minutes: Int): String {
             val clamped = ((minutes % 1440) + 1440) % 1440
             val h24 = clamped / 60
             val m = clamped % 60
@@ -230,7 +287,10 @@ data class AttendanceDay(
         policy: SchedulePolicy = SchedulePolicy.DEFAULT,
         mode: DayScheduleMode = DayScheduleMode.STANDARD
     ): Double {
-        if (reportedDurationSeconds != null && status != AttendanceStatus.InProgress && mode == DayScheduleMode.STANDARD) {
+        if (reportedDurationSeconds != null &&
+            status != AttendanceStatus.InProgress &&
+            (mode == DayScheduleMode.STANDARD || mode == DayScheduleMode.FULL_DAY)
+        ) {
             return maxOf(0.0, reportedDurationSeconds)
         }
         val effStart = effectiveCountingStartMillis(policy, mode)

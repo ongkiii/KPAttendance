@@ -1,8 +1,10 @@
 import Foundation
 
-/// Per-day attendance mode allowing weekdays to track Full Day or Half-Day leaves.
+/// Per-day attendance mode allowing weekdays to track Full Day or Half-Day leaves,
+/// and Saturdays to track default Half-Day (4h) or converted Full Day (7h).
 public enum DayScheduleMode: String, CaseIterable, Codable, Identifiable, Sendable {
     case standard = "standard"
+    case fullDay = "fullDay"
     case forenoonHalfDay = "forenoonHalfDay"
     case afternoonHalfDay = "afternoonHalfDay"
 
@@ -11,9 +13,28 @@ public enum DayScheduleMode: String, CaseIterable, Codable, Identifiable, Sendab
     public var shortLabel: String {
         switch self {
         case .standard: return "Full Day"
+        case .fullDay: return "Full Day (7h)"
         case .forenoonHalfDay: return "Forenoon (4h)"
         case .afternoonHalfDay: return "Afternoon (4h)"
         }
+    }
+
+    public func label(
+        for date: Date,
+        policy: SchedulePolicy,
+        calendar: Calendar = .ist
+    ) -> String {
+        if policy.isSaturday(date, calendar: calendar) {
+            switch self {
+            case .standard:
+                return "Saturday (\(TimeFormatting.compactHoursMinutes(policy.saturdayTargetSeconds)))"
+            case .fullDay:
+                return "Full Day (\(TimeFormatting.compactHoursMinutes(policy.weekdayTargetSeconds)))"
+            case .forenoonHalfDay, .afternoonHalfDay:
+                return shortLabel
+            }
+        }
+        return self == .fullDay ? "Full Day" : shortLabel
     }
 }
 
@@ -23,7 +44,7 @@ public struct SchedulePolicy: Codable, Equatable, Sendable {
     public var saturdayTargetSeconds: TimeInterval
     public var halfDayTargetSeconds: TimeInterval
     public var enforceMorningStartFloor: Bool
-    /// When true, shifts operational timings by +1 hour (Winter Timings: 08:45-10:15, Afternoon 13:15).
+    /// When true, shifts operational timings by +1 hour (Christ NCR Winter Timings).
     public var winterTimingsEnabled: Bool
     /// Base minutes from midnight IST when counting begins (default 07:45 = 465).
     public var morningStartMinutesFromMidnight: Int
@@ -37,7 +58,7 @@ public struct SchedulePolicy: Codable, Equatable, Sendable {
         saturdayTargetSeconds: TimeInterval = 4 * 3600,
         halfDayTargetSeconds: TimeInterval = 4 * 3600,
         enforceMorningStartFloor: Bool = true,
-        winterTimingsEnabled: Bool = true,
+        winterTimingsEnabled: Bool = false,
         morningStartMinutesFromMidnight: Int = 7 * 60 + 45,
         morningCutoffMinutesFromMidnight: Int = 9 * 60 + 15,
         afternoonStartMinutesFromMidnight: Int = 12 * 60 + 15
@@ -82,7 +103,26 @@ public struct SchedulePolicy: Codable, Equatable, Sendable {
         Self.formatMinutes12h(effectiveAfternoonStartMinutes)
     }
 
-    private static func formatMinutes12h(_ minutes: Int) -> String {
+    public var baseMorningStartDisplay: String {
+        Self.formatMinutes12h(morningStartMinutesFromMidnight)
+    }
+
+    public var baseMorningCutoffDisplay: String {
+        Self.formatMinutes12h(morningCutoffMinutesFromMidnight)
+    }
+
+    public var baseAfternoonStartDisplay: String {
+        Self.formatMinutes12h(afternoonStartMinutesFromMidnight)
+    }
+
+    public var fullDayOutWindowDisplay: String {
+        let targetMinutes = Int((weekdayTargetSeconds / 60).rounded())
+        let outStart = Self.formatMinutes12h(effectiveMorningStartMinutes + targetMinutes)
+        let outEnd = Self.formatMinutes12h(effectiveMorningCutoffMinutes + targetMinutes)
+        return "\(outStart) – \(outEnd)"
+    }
+
+    public static func formatMinutes12h(_ minutes: Int) -> String {
         let clamped = ((minutes % 1440) + 1440) % 1440
         let h24 = clamped / 60
         let m = clamped % 60
@@ -92,7 +132,7 @@ public struct SchedulePolicy: Codable, Equatable, Sendable {
     }
 
     /// Returns the required minimum duration in seconds for the given calendar date and mode.
-    /// Sunday returns 0.
+    /// Sunday returns 0. Saturdays default to `saturdayTargetSeconds` unless converted to `.fullDay`.
     public func targetSeconds(
         for date: Date,
         mode: DayScheduleMode = .standard,
@@ -103,13 +143,53 @@ public struct SchedulePolicy: Codable, Equatable, Sendable {
             return 0
         }
         if weekday == 7 {
-            return saturdayTargetSeconds
+            switch mode {
+            case .fullDay:
+                return weekdayTargetSeconds
+            case .forenoonHalfDay, .afternoonHalfDay:
+                return halfDayTargetSeconds
+            case .standard:
+                return saturdayTargetSeconds
+            }
         }
         switch mode {
-        case .standard:
+        case .standard, .fullDay:
             return weekdayTargetSeconds
         case .forenoonHalfDay, .afternoonHalfDay:
             return halfDayTargetSeconds
+        }
+    }
+
+    /// Returns the selectable modes for the given calendar date (`[]` on Sundays).
+    public func availableModes(for date: Date, calendar: Calendar = .ist) -> [DayScheduleMode] {
+        let weekday = calendar.component(.weekday, from: date)
+        if weekday == 1 {
+            return []
+        }
+        if weekday == 7 {
+            return [.standard, .fullDay]
+        }
+        return [.standard, .forenoonHalfDay, .afternoonHalfDay]
+    }
+
+    /// Normalizes a stored override for the given date so weekday vs Saturday overrides remain valid.
+    public func resolvedMode(
+        _ storedMode: DayScheduleMode?,
+        on date: Date,
+        calendar: Calendar = .ist
+    ) -> DayScheduleMode {
+        let weekday = calendar.component(.weekday, from: date)
+        if weekday == 1 {
+            return .standard
+        }
+        if weekday == 7 {
+            return storedMode == .fullDay ? .fullDay : .standard
+        }
+        switch storedMode {
+        case .forenoonHalfDay, .afternoonHalfDay:
+            return storedMode!
+        case .standard, .fullDay, .none:
+            return .standard
         }
     }
 
@@ -121,7 +201,7 @@ public struct SchedulePolicy: Codable, Equatable, Sendable {
     ) -> Date? {
         let startOfDay = calendar.startOfDay(for: date)
         switch mode {
-        case .standard, .forenoonHalfDay:
+        case .standard, .fullDay, .forenoonHalfDay:
             guard enforceMorningStartFloor else { return nil }
             return calendar.date(byAdding: .minute, value: effectiveMorningStartMinutes, to: startOfDay)
         case .afternoonHalfDay:

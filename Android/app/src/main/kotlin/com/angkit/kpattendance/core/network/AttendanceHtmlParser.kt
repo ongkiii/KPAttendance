@@ -24,7 +24,30 @@ class AttendanceParseException(
 object AttendanceHtmlParser {
     private val dateFormatter = DateTimeFormatter.ofPattern("dd-MM-yyyy", Locale.US)
     private val dateTimeSecondsFormatter = DateTimeFormatter.ofPattern("dd-MM-yyyy HH:mm:ss", Locale.US)
+    data class WorkDiaryPunchEntry(
+        val dateString: String,
+        val inMillis: Long?,
+        val outMillis: Long?
+    )
+
     private val dateTimeMinutesFormatter = DateTimeFormatter.ofPattern("dd-MM-yyyy HH:mm", Locale.US)
+    private val workDiaryFormatters = listOf(
+        DateTimeFormatter.ofPattern("dd-MM-yyyy hh:mm:ss a", Locale.US),
+        DateTimeFormatter.ofPattern("dd-MM-yyyy h:mm:ss a", Locale.US),
+        DateTimeFormatter.ofPattern("dd-MM-yyyy hh:mm a", Locale.US),
+        DateTimeFormatter.ofPattern("dd-MM-yyyy h:mm a", Locale.US),
+        DateTimeFormatter.ofPattern("dd-MM-yyyy HH:mm:ss", Locale.US),
+        DateTimeFormatter.ofPattern("dd-MM-yyyy HH:mm", Locale.US)
+    )
+    private val workDiaryDateRegex = Regex("(?<!\\d)(\\d{2})/(\\d{2})/(\\d{4})(?!\\d)")
+    private val workDiaryInRegex = Regex(
+        "\\bIn\\s*:\\s*(\\d{1,2}:\\d{2}(?::\\d{2})?\\s*(?:AM|PM)|\\d{1,2}:\\d{2}(?::\\d{2})?)",
+        RegexOption.IGNORE_CASE
+    )
+    private val workDiaryOutRegex = Regex(
+        "\\bOut\\s*:\\s*(\\d{1,2}:\\d{2}(?::\\d{2})?\\s*(?:AM|PM)|\\d{1,2}:\\d{2}(?::\\d{2})?)",
+        RegexOption.IGNORE_CASE
+    )
 
     private val commentRegex = Regex("<!--[\\s\\S]*?-->")
     private val scriptRegex = Regex("<script\\b[^>]*>[\\s\\S]*?</script>", RegexOption.IGNORE_CASE)
@@ -97,6 +120,109 @@ object AttendanceHtmlParser {
             year = year,
             monthIndex = monthIndex
         )
+    }
+
+    /** Parses KnowledgePro `employeeWorkDiary.do` week grid cells (`dd/MM/yyyy`, `In : hh:mm AM`, `Out : hh:mm PM`). */
+    fun parseWorkDiaryPunchTimes(html: String): Map<String, WorkDiaryPunchEntry> {
+        if (isLoginPage(html)) {
+            throw AttendanceParseException(AttendanceParseErrorType.SESSION_EXPIRED)
+        }
+
+        val cleaned = stripNoiseBlocks(html)
+        val tables = extractIsolatedTables(cleaned)
+        if (tables.isEmpty()) return emptyMap()
+
+        val entries = LinkedHashMap<String, WorkDiaryPunchEntry>()
+        for (tableHtml in tables) {
+            for (row in extractRows(tableHtml)) {
+                for (cell in row.cells) {
+                    val dateMatch = workDiaryDateRegex.find(cell) ?: continue
+                    val normalizedDate = "${dateMatch.groupValues[1]}-${dateMatch.groupValues[2]}-${dateMatch.groupValues[3]}"
+                    if (runCatching { LocalDate.parse(normalizedDate, dateFormatter) }.isFailure) continue
+
+                    val inMillis = workDiaryInRegex.find(cell)?.groupValues?.getOrNull(1)?.let {
+                        parseWorkDiaryDateTimeMillis(normalizedDate, it)
+                    }
+                    val outMillis = workDiaryOutRegex.find(cell)?.groupValues?.getOrNull(1)?.let {
+                        parseWorkDiaryDateTimeMillis(normalizedDate, it)
+                    }
+
+                    if (inMillis != null || outMillis != null) {
+                        entries[normalizedDate] = WorkDiaryPunchEntry(
+                            dateString = normalizedDate,
+                            inMillis = inMillis,
+                            outMillis = outMillis
+                        )
+                    }
+                }
+            }
+        }
+        return entries
+    }
+
+    fun needsWorkDiaryOutTimeBackfill(
+        snapshot: AttendanceSnapshot,
+        referenceNowMillis: Long = IstTime.nowMillis()
+    ): Boolean = snapshot.days.any { day ->
+        day.inMillis != null &&
+            day.outMillis == null &&
+            (day.status == AttendanceStatus.InProgress || day.status == AttendanceStatus.Partial) &&
+            kotlin.math.abs(referenceNowMillis - day.dateMillis) <= 7L * 86_400_000L
+    }
+
+    fun mergeWorkDiaryPunchTimes(
+        snapshot: AttendanceSnapshot,
+        diaryTimesByDate: Map<String, WorkDiaryPunchEntry>
+    ): AttendanceSnapshot {
+        if (diaryTimesByDate.isEmpty()) return snapshot
+
+        var changed = false
+        val updatedDays = snapshot.days.map { day ->
+            if (day.outMillis != null) return@map day
+            val diary = diaryTimesByDate[day.dateString] ?: return@map day
+            val diaryOut = diary.outMillis ?: return@map day
+            val resolvedIn = day.inMillis ?: diary.inMillis ?: return@map day
+            if (diaryOut - resolvedIn < -60_000L) return@map day
+
+            val finalOut = maxOf(resolvedIn, diaryOut)
+            val updatedOutText = TimeFormatting.timeOfDay24h(finalOut)
+            val updatedTotalText = if (day.totalHoursText.isEmpty() || day.totalHoursText == "-") {
+                TimeFormatting.hms(((finalOut - resolvedIn).coerceAtLeast(0L)) / 1000.0)
+            } else {
+                day.totalHoursText
+            }
+            val updatedStatus = if (day.status == AttendanceStatus.InProgress || day.status == AttendanceStatus.Partial) {
+                AttendanceStatus.Present
+            } else {
+                day.status
+            }
+            val updatedRawStatus = if (day.rawStatusText.isEmpty() || day.rawStatusText == "-") "Present" else day.rawStatusText
+
+            changed = true
+            day.copy(
+                outTimeText = updatedOutText,
+                totalHoursText = updatedTotalText,
+                rawStatusText = updatedRawStatus,
+                inMillis = resolvedIn,
+                outMillis = finalOut,
+                status = updatedStatus
+            )
+        }
+
+        return if (changed) snapshot.copy(days = updatedDays) else snapshot
+    }
+
+    private fun parseWorkDiaryDateTimeMillis(dateString: String, timeText: String): Long? {
+        val normalized = cleanWhitespace(timeText).uppercase(Locale.US)
+        if (normalized.isEmpty() || normalized == "-") return null
+        val combined = "$dateString $normalized"
+        for (formatter in workDiaryFormatters) {
+            val parsed = runCatching { LocalDateTime.parse(combined, formatter) }.getOrNull()
+            if (parsed != null) {
+                return parsed.atZone(IstTime.zoneId).toInstant().toEpochMilli()
+            }
+        }
+        return null
     }
 
     private data class HtmlInputTag(

@@ -175,7 +175,10 @@ struct AttendanceWidgetEntryView: View {
         if let snap = entry.snapshot {
             HStack(spacing: 16) {
                 VStack(alignment: .leading, spacing: 6) {
-                    Text(snap.isSaturday ? "Saturday • Min 4h" : "Weekday • Min 7h")
+                    let targetLabel = snap.targetSeconds > 0
+                        ? TimeFormatting.compactHoursMinutes(snap.targetSeconds)
+                        : (snap.isSaturday ? "4h" : "7h")
+                    Text(snap.isSaturday ? "Saturday • Min \(targetLabel)" : "Weekday • Min \(targetLabel)")
                         .font(.caption2.weight(.semibold))
                         .foregroundStyle(.secondary)
 
@@ -281,8 +284,11 @@ struct AttendanceWidgetEntryView: View {
         if let snap = entry.snapshot {
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 4) {
+                    let targetLabel = snap.targetSeconds > 0
+                        ? TimeFormatting.compactHoursMinutes(snap.targetSeconds)
+                        : (snap.isSaturday ? "4h" : "7h")
                     Image(systemName: "clock.fill")
-                    Text(snap.isSaturday ? "SAT 4h" : "DAY 7h")
+                    Text(snap.isSaturday ? "SAT \(targetLabel)" : "DAY \(targetLabel)")
                         .font(.caption2.weight(.bold))
                     if let pct = snap.payPeriodCurrentPct {
                         Text("• \(Int(pct.rounded()))%")
