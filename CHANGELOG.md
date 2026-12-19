@@ -3,6 +3,11 @@
 All notable changes to **KP Attendance** (macOS & iOS) are documented here.
 Every push to `main` automatically updates GitHub Releases and builds synchronized artifacts for all three platforms (`KPAttendance-v<version>-macOS.zip`, `KPAttendance-v<version>-unsigned.ipa`, and `KPAttendance-v<version>.apk`).
 
+## [v1.1.16] - 2026-12-19
+
+### Changes
+- feat(pay-period): sync Full-Day Saturday (1.0) weight and fix MonthStats Saturday mode lookup (dce2a4e)
+
 ## [v1.1.15] - 2026-12-19
 
 ### Changes
