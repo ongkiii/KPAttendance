@@ -71,7 +71,7 @@ struct KPAttendanceCoreTests {
         #expect(!satDay.meetsTarget(policy: policy, mode: .fullDay, at: checkTime))
         #expect(satDay.targetPunchOutDate(policy: policy, mode: .fullDay) == makeISTDate(year: 2026, month: 12, day: 19, hour: 16, minute: 10))
         let fullDelta = satDay.deltaSeconds(policy: policy, mode: .fullDay, at: checkTime)
-        #expect(fullDelta == -(40 * 60))
+        #expect(fullDelta == Double(-(40 * 60)))
 
         let stats = MonthStats.compute(
             from: [satDay],
