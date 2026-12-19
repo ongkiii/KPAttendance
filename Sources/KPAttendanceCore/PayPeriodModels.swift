@@ -100,6 +100,7 @@ public struct PayPeriodDaySummary: Identifiable, Equatable, Sendable {
     public let date: Date
     public let isSaturday: Bool
     public let isThirdSaturday: Bool
+    public let isFullDaySaturday: Bool
     public let isFuture: Bool
     public let isToday: Bool
     public let portalRecord: AttendanceDay?
@@ -188,6 +189,7 @@ public enum PayPeriodCalculator {
         overridesByDate: [String: PlannedDayOverride],
         thirdSatOverrides: [String: Bool] = [:], // true = working day, false = off
         halfDayDates: Set<String> = [],
+        fullDaySaturdayDates: Set<String> = [],
         targetPercentage: Double = 0.85,
         referenceNow: Date = Date(),
         calendar: Calendar = .ist
@@ -205,7 +207,9 @@ public enum PayPeriodCalculator {
             let isSunday = (weekday == 1)
             let isSaturday = (weekday == 7)
             let isThirdSaturday = isSaturday && (15...21).contains(dayOfMonth)
-            let baseWeight: Double = isSaturday ? 0.5 : 1.0
+            let isFullDaySat = isSaturday && fullDaySaturdayDates.contains(dateStr)
+            let baseWeight: Double = (isSaturday && !isFullDaySat) ? 0.5 : 1.0
+            let isHalfDayFullWeight = (!isSaturday || isFullDaySat) && halfDayDates.contains(dateStr)
             let isToday = calendar.isDate(cursor, inSameDayAs: todayStart)
             let isFuture = cursor > todayStart
             let portalRecord = recordsByDate[dateStr]
@@ -219,7 +223,7 @@ public enum PayPeriodCalculator {
             } else if let holiday, holiday.isEnabled && holiday.kind == .gazetted {
                 // Gazetted holidays are guaranteed off unless server explicitly recorded Present.
                 if let portalRecord, portalRecord.status == .present || portalRecord.status == .inProgress {
-                    let earned = earnedUnit(for: portalRecord, baseWeight: baseWeight, isHalfDayWeekday: !isSaturday && halfDayDates.contains(dateStr))
+                    let earned = earnedUnit(for: portalRecord, baseWeight: baseWeight, isHalfDayWeekday: isHalfDayFullWeight)
                     classification = .present(earnedWeight: earned, fullWeight: baseWeight, isLiveToday: portalRecord.status == .inProgress)
                 } else {
                     classification = .holiday(name: holiday.name, isGuaranteed: true)
@@ -230,7 +234,7 @@ public enum PayPeriodCalculator {
             } else if let holiday, holiday.isEnabled {
                 // User-enabled campus / restricted / custom holiday (unless server explicitly marked Present/InProgress).
                 if let portalRecord, portalRecord.status == .present || portalRecord.status == .inProgress {
-                    let earned = earnedUnit(for: portalRecord, baseWeight: baseWeight, isHalfDayWeekday: !isSaturday && halfDayDates.contains(dateStr))
+                    let earned = earnedUnit(for: portalRecord, baseWeight: baseWeight, isHalfDayWeekday: isHalfDayFullWeight)
                     classification = .present(earnedWeight: earned, fullWeight: baseWeight, isLiveToday: portalRecord.status == .inProgress)
                 } else {
                     classification = .holiday(name: holiday.name, isGuaranteed: false)
@@ -248,6 +252,7 @@ public enum PayPeriodCalculator {
                 let explicitThirdSatWorking = thirdSatOverrides[dateStr]
                     ?? (override == .forceWorkingThirdSaturday ? true : nil)
                     ?? (HolidayCatalog.officialWorkingThirdSaturdays.contains(dateStr) ? true : nil)
+                    ?? (isFullDaySat ? true : nil)
 
                 let isWorkingThirdSat = serverWorkedOrMarked || (explicitThirdSatWorking == true)
 
@@ -256,23 +261,21 @@ public enum PayPeriodCalculator {
                 } else {
                     classification = classifyWorkday(
                         baseWeight: baseWeight,
-                        isSaturday: true,
                         isFuture: isFuture,
                         isToday: isToday,
                         portalRecord: portalRecord,
                         override: override,
-                        isHalfDayWeekday: false
+                        isHalfDayWeekday: isHalfDayFullWeight
                     )
                 }
             } else {
                 classification = classifyWorkday(
                     baseWeight: baseWeight,
-                    isSaturday: isSaturday,
                     isFuture: isFuture,
                     isToday: isToday,
                     portalRecord: portalRecord,
                     override: override,
-                    isHalfDayWeekday: !isSaturday && halfDayDates.contains(dateStr)
+                    isHalfDayWeekday: isHalfDayFullWeight
                 )
             }
 
@@ -282,6 +285,7 @@ public enum PayPeriodCalculator {
                     date: cursor,
                     isSaturday: isSaturday,
                     isThirdSaturday: isThirdSaturday,
+                    isFullDaySaturday: isFullDaySat,
                     isFuture: isFuture,
                     isToday: isToday,
                     portalRecord: portalRecord,
@@ -356,7 +360,6 @@ public enum PayPeriodCalculator {
 
     private static func classifyWorkday(
         baseWeight: Double,
-        isSaturday: Bool,
         isFuture: Bool,
         isToday: Bool,
         portalRecord: AttendanceDay?,
@@ -384,10 +387,9 @@ public enum PayPeriodCalculator {
                 return .present(earnedWeight: earned, fullWeight: baseWeight, isLiveToday: portalRecord.status == .inProgress)
             case .partial:
                 let worked = portalRecord.workedDuration()
-                if isSaturday && worked >= 4 * 3600 {
-                    return .present(earnedWeight: 0.5, fullWeight: 0.5, isLiveToday: false)
-                } else if !isSaturday && worked >= 4 * 3600 {
-                    return .present(earnedWeight: 0.5, fullWeight: 1.0, isLiveToday: false)
+                if worked >= 4 * 3600 {
+                    let full = baseWeight <= 0.5 ? 0.5 : 1.0
+                    return .present(earnedWeight: 0.5, fullWeight: full, isLiveToday: false)
                 } else {
                     return .absent(missedWeight: baseWeight, fullWeight: baseWeight)
                 }

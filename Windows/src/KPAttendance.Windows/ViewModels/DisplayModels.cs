@@ -110,6 +110,8 @@ public sealed record PayPeriodDayRowItem(
     bool CanPlanHalfLeave,
     bool CanToggleHalfDayCredit,
     string HalfDayCreditLabel,
+    bool IsFullDaySaturday,
+    string FullDaySaturdayToggleLabel,
     bool IsThirdSaturday,
     string ThirdSatToggleLabel,
     bool CanToggleHoliday,

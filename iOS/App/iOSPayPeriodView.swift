@@ -284,18 +284,37 @@ struct iOSPayPeriodView: View {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(TimeFormatting.shortDate(day.date))
                             .font(.subheadline.weight(day.isToday ? .bold : .medium))
-                        Text(day.isSaturday ? (day.isThirdSaturday ? "3rd Sat (0.5)" : "Saturday (0.5)") : (day.isToday ? "Today" : "Weekday"))
+                        Text(day.isSaturday
+                             ? (day.isThirdSaturday
+                                ? (day.isFullDaySaturday ? "3rd Sat (1.0)" : "3rd Sat (0.5)")
+                                : (day.isFullDaySaturday ? "Saturday (1.0)" : "Saturday (0.5)"))
+                             : (day.isToday ? "Today" : "Weekday"))
                             .font(.caption2)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(day.isFullDaySaturday ? AnyShapeStyle(Color.blue) : AnyShapeStyle(.secondary))
                     }
                     Spacer()
                     dayBadge(day)
                     Menu {
                         if day.isFuture || day.isToday {
                             Button("Clear Planned Leave") { payStore.setPlannedOverride(.none, for: day.dateString) }
-                            Button("Plan Full Leave") { payStore.setPlannedOverride(.plannedFullLeave, for: day.dateString) }
-                            if !day.isSaturday {
-                                Button("Plan Half-Day Leave") { payStore.setPlannedOverride(.plannedHalfLeave, for: day.dateString) }
+                            Button("Plan Full Leave (-\((!day.isSaturday || day.isFullDaySaturday) ? "1.0" : "0.5"))") { payStore.setPlannedOverride(.plannedFullLeave, for: day.dateString) }
+                            if !day.isSaturday || day.isFullDaySaturday {
+                                Button("Plan Half-Day Leave (-0.5)") { payStore.setPlannedOverride(.plannedHalfLeave, for: day.dateString) }
+                            }
+                        }
+                        if (!day.isSaturday || day.isFullDaySaturday) && !day.isFuture,
+                           let rec = day.portalRecord, rec.status == .present {
+                            let isHalf = payStore.halfDayDates.contains(day.dateString)
+                            Button(isHalf ? "Credit as Full Day (1.0)" : "Credit as Half-Day (0.5)") {
+                                payStore.toggleHalfDayCredit(dateString: day.dateString)
+                            }
+                        }
+                        if day.isSaturday {
+                            let nextFull = !day.isFullDaySaturday
+                            Button(day.isFullDaySaturday ? "Revert Saturday to Half-Day (0.5)" : "Convert Saturday to Full Day (1.0)") {
+                                store.setSaturdayFullDay(nextFull, for: day.dateString)
+                                payStore.syncDayModeOverrides(store.dayModeOverrides)
+                                payStore.markWorkingThirdSatForFullDay(nextFull, dateString: day.dateString)
                             }
                         }
                         if day.isThirdSaturday {

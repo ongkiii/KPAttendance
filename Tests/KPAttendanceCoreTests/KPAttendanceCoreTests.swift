@@ -498,6 +498,47 @@ struct KPAttendanceCoreTests {
         )
         #expect(novEval.excludedThirdSaturdays == 0)
         #expect(abs(novEval.earnedSoFarWeight - 0.5) < 0.001)
+
+        // Converting a Saturday (even 3rd Saturday Dec 19) to Full Day makes it +1.0 / 1.0 in Pay Period too.
+        let dec19 = makeISTDate(year: 2026, month: 12, day: 19)
+        var decRecords = records
+        decRecords["19-12-2026"] = AttendanceDay(
+            dateString: "19-12-2026",
+            date: dec19,
+            inTimeText: "09:09:00",
+            outTimeText: "17:11:00",
+            totalHoursText: "08:02:00",
+            rawStatusText: "Present",
+            inDate: dec19.addingTimeInterval(9 * 3600 + 9 * 60),
+            outDate: dec19.addingTimeInterval(17 * 3600 + 11 * 60),
+            reportedDuration: 8 * 3600 + 2 * 60,
+            status: .present
+        )
+        let satDefaultEval = PayPeriodCalculator.evaluate(
+            period: currentPeriod,
+            recordsByDate: decRecords,
+            holidaysByDate: holidays,
+            overridesByDate: [:],
+            targetPercentage: 0.85,
+            referenceNow: dec19
+        )
+        let sat19Default = satDefaultEval.days.first { $0.dateString == "19-12-2026" }!
+        #expect(!sat19Default.isFullDaySaturday)
+        #expect(sat19Default.classification == .present(earnedWeight: 0.5, fullWeight: 0.5, isLiveToday: false))
+
+        let satFullEval = PayPeriodCalculator.evaluate(
+            period: currentPeriod,
+            recordsByDate: decRecords,
+            holidaysByDate: holidays,
+            overridesByDate: [:],
+            fullDaySaturdayDates: ["19-12-2026"],
+            targetPercentage: 0.85,
+            referenceNow: dec19
+        )
+        let sat19Full = satFullEval.days.first { $0.dateString == "19-12-2026" }!
+        #expect(sat19Full.isFullDaySaturday)
+        #expect(sat19Full.classification == .present(earnedWeight: 1.0, fullWeight: 1.0, isLiveToday: false))
+        #expect(abs(satFullEval.earnedSoFarWeight - (satDefaultEval.earnedSoFarWeight + 0.5)) < 0.001)
     }
 
     @Test("Auto-retry classification retries timeouts/network errors but never retries credential or session locks")

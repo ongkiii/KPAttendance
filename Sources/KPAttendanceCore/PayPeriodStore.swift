@@ -12,6 +12,7 @@ public final class PayPeriodStore {
     public private(set) var plannedOverrides: [String: PlannedDayOverride] = [:]
     public private(set) var thirdSatOverrides: [String: Bool] = [:]
     public private(set) var halfDayDates: Set<String> = []
+    public private(set) var fullDaySaturdayDates: Set<String> = []
     public var targetPercentage: Double = 85.0 {
         didSet { persistConfig() }
     }
@@ -36,6 +37,7 @@ public final class PayPeriodStore {
         static let plannedOverrides = "kp.payperiod.plannedOverrides.v1"
         static let thirdSatOverrides = "kp.payperiod.thirdSatOverrides.v1"
         static let halfDayDates = "kp.payperiod.halfDayDates.v1"
+        static let dayModeOverrides = "kp.policy.dayModeOverrides"
         static let targetPct = "kp.payperiod.targetPct.v1"
     }
 
@@ -55,6 +57,7 @@ public final class PayPeriodStore {
             overridesByDate: plannedOverrides,
             thirdSatOverrides: thirdSatOverrides,
             halfDayDates: halfDayDates,
+            fullDaySaturdayDates: fullDaySaturdayDates,
             targetPercentage: targetPercentage / 100.0,
             referenceNow: Date()
         )
@@ -333,6 +336,23 @@ public final class PayPeriodStore {
         persistConfig()
     }
 
+    public func syncDayModeOverrides(_ overrides: [String: DayScheduleMode]) {
+        let next = Set(overrides.compactMap { $0.value == .fullDay ? $0.key : nil })
+        if next != fullDaySaturdayDates {
+            fullDaySaturdayDates = next
+        }
+    }
+
+    public func markWorkingThirdSatForFullDay(_ isFullDay: Bool, dateString: String) {
+        if isFullDay, thirdSatOverrides[dateString] == false {
+            thirdSatOverrides[dateString] = true
+            persistConfig()
+        } else if !isFullDay, halfDayDates.contains(dateString) {
+            halfDayDates.remove(dateString)
+            persistConfig()
+        }
+    }
+
     public func clearPlannedLeaves() {
         plannedOverrides.removeAll()
         persistConfig()
@@ -393,6 +413,10 @@ public final class PayPeriodStore {
         if let data = defaults.data(forKey: Keys.halfDayDates),
            let saved = try? JSONDecoder().decode(Set<String>.self, from: data) {
             halfDayDates = saved
+        }
+        if let data = defaults.data(forKey: Keys.dayModeOverrides),
+           let saved = try? JSONDecoder().decode([String: DayScheduleMode].self, from: data) {
+            fullDaySaturdayDates = Set(saved.compactMap { $0.value == .fullDay ? $0.key : nil })
         }
         if let pct = defaults.object(forKey: Keys.targetPct) as? Double, pct >= 50 && pct <= 100 {
             targetPercentage = pct

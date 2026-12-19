@@ -87,7 +87,7 @@ public partial class PayPeriodView : UserControl
 
             var fullLeaveItem = new MenuItem
             {
-                Header = $"Plan Full Leave (-{(row.IsSaturday ? "0.5" : "1.0")})"
+                Header = $"Plan Full Leave (-{(!row.IsSaturday || row.IsFullDaySaturday ? "1.0" : "0.5")})"
             };
             fullLeaveItem.Click += (_, _) => vm.SetPlannedOverride(PlannedDayOverride.PlannedFullLeave, row.DateString);
             menu.Items.Add(fullLeaveItem);
@@ -107,6 +107,15 @@ public partial class PayPeriodView : UserControl
             var halfCredit = new MenuItem { Header = row.HalfDayCreditLabel };
             halfCredit.Click += (_, _) => vm.ToggleHalfDayCredit(row.DateString);
             menu.Items.Add(halfCredit);
+            needSep = true;
+        }
+
+        if (row.IsSaturday)
+        {
+            if (needSep) menu.Items.Add(new Separator());
+            var satFullItem = new MenuItem { Header = row.FullDaySaturdayToggleLabel };
+            satFullItem.Click += (_, _) => vm.ToggleSaturdayFullDay(row.DateString);
+            menu.Items.Add(satFullItem);
             needSep = true;
         }
 

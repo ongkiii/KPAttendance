@@ -398,6 +398,45 @@ class KPAttendanceCoreTests {
         )
         assertEquals(18.5, evalWithBreak.totalScheduledWeight, 0.001)
         assertEquals(4, evalWithBreak.excludedHolidays)
+
+        // Converting a Saturday (e.g. 3rd Saturday Dec 19) to Full Day weights it as 1.0 / 1.0 in Pay Period.
+        val dec19 = makeIstMillis(2026, 12, 19)
+        val decRecords = records + ("19-12-2026" to AttendanceDay(
+            dateString = "19-12-2026",
+            dateMillis = dec19,
+            inTimeText = "09:09:00",
+            outTimeText = "17:11:00",
+            totalHoursText = "08:02:00",
+            rawStatusText = "Present",
+            inMillis = dec19 + 9 * 3600_000L + 9 * 60_000L,
+            outMillis = dec19 + 17 * 3600_000L + 11 * 60_000L,
+            reportedDurationSeconds = 8 * 3600.0 + 120.0,
+            status = AttendanceStatus.Present
+        ))
+        val satDefaultEval = PayPeriodCalculator.evaluate(
+            period = currentPeriod,
+            recordsByDate = decRecords,
+            holidaysByDate = holidays,
+            overridesByDate = emptyMap(),
+            targetPercentage = 0.85,
+            referenceNowMillis = dec19
+        )
+        val satFullEval = PayPeriodCalculator.evaluate(
+            period = currentPeriod,
+            recordsByDate = decRecords,
+            holidaysByDate = holidays,
+            overridesByDate = emptyMap(),
+            fullDaySaturdayDates = setOf("19-12-2026"),
+            targetPercentage = 0.85,
+            referenceNowMillis = dec19
+        )
+        val rowDefault = satDefaultEval.days.first { it.dateString == "19-12-2026" }
+        val rowFull = satFullEval.days.first { it.dateString == "19-12-2026" }
+        assertFalse(rowDefault.isFullDaySaturday)
+        assertEquals(0.5, rowDefault.scheduledWeight, 0.001)
+        assertTrue(rowFull.isFullDaySaturday)
+        assertEquals(1.0, rowFull.scheduledWeight, 0.001)
+        assertEquals(1.0, rowFull.earnedSoFarWeight, 0.001)
     }
 
     @Test

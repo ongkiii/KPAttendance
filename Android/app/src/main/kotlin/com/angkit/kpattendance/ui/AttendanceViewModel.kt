@@ -210,6 +210,7 @@ class AttendanceViewModel(application: Application) : AndroidViewModel(applicati
             planned = plannedOverrides,
             thirdSat = thirdSat,
             halfDays = halfDays,
+            dayModes = dayModes,
             targetPct = targetPct,
             nowMs = nowMs
         )
@@ -404,6 +405,7 @@ class AttendanceViewModel(application: Application) : AndroidViewModel(applicati
                     st.plannedOverrides,
                     st.thirdSatOverrides,
                     st.halfDayDates,
+                    st.dayModeOverrides,
                     st.payPeriodTargetPct,
                     st.nowMillis
                 ),
@@ -545,6 +547,7 @@ class AttendanceViewModel(application: Application) : AndroidViewModel(applicati
                 st.plannedOverrides,
                 st.thirdSatOverrides,
                 st.halfDayDates,
+                st.dayModeOverrides,
                 st.payPeriodTargetPct,
                 st.nowMillis
             )
@@ -615,6 +618,7 @@ class AttendanceViewModel(application: Application) : AndroidViewModel(applicati
                             cur.plannedOverrides,
                             cur.thirdSatOverrides,
                             cur.halfDayDates,
+                            cur.dayModeOverrides,
                             cur.payPeriodTargetPct,
                             cur.nowMillis
                         )
@@ -688,17 +692,122 @@ class AttendanceViewModel(application: Application) : AndroidViewModel(applicati
     }
 
     fun setDayMode(day: AttendanceDay, mode: DayScheduleMode) {
-        val resolved = _uiState.value.policy.resolvedMode(mode, day.dateMillis)
-        val updated = _uiState.value.dayModeOverrides.toMutableMap()
+        val stBefore = _uiState.value
+        val resolved = stBefore.policy.resolvedMode(mode, day.dateMillis)
+        val updated = stBefore.dayModeOverrides.toMutableMap()
         if (resolved == DayScheduleMode.STANDARD) {
             updated.remove(day.dateString)
         } else {
             updated[day.dateString] = resolved
         }
         prefsStore.saveDayModeOverrides(updated)
-        _uiState.update { it.copy(dayModeOverrides = updated) }
+        val nextHalf = if (stBefore.policy.isSaturday(day.dateMillis) && resolved != DayScheduleMode.FULL_DAY) {
+            (stBefore.halfDayDates - day.dateString).also { prefsStore.saveHalfDayDates(it) }
+        } else {
+            stBefore.halfDayDates
+        }
+        _uiState.update { st ->
+            st.copy(
+                dayModeOverrides = updated,
+                halfDayDates = nextHalf,
+                payPeriodEvaluation = computePayPeriodEval(
+                    st.selectedPeriod,
+                    st.payPeriodRecordsByDate,
+                    st.holidays,
+                    st.plannedOverrides,
+                    st.thirdSatOverrides,
+                    nextHalf,
+                    updated,
+                    st.payPeriodTargetPct,
+                    st.nowMillis
+                )
+            )
+        }
         val st = _uiState.value
         notificationManager.resetNotifiedIfTargetNotMet(day, st.policy, resolved, st.nowMillis)
+        syncWidgetsAndNotifications()
+    }
+
+    fun toggleSaturdayFullDay(dateString: String) {
+        val stBefore = _uiState.value
+        val isCurrentlyFull = stBefore.dayModeOverrides[dateString] == DayScheduleMode.FULL_DAY
+        val nextFull = !isCurrentlyFull
+        val existingDay = stBefore.payPeriodRecordsByDate[dateString]
+            ?: stBefore.activeDays.firstOrNull { it.dateString == dateString }
+            ?: stBefore.currentMonthSnapshot?.days?.firstOrNull { it.dateString == dateString }
+
+        val updatedModes = stBefore.dayModeOverrides.toMutableMap()
+        if (nextFull) {
+            updatedModes[dateString] = DayScheduleMode.FULL_DAY
+        } else {
+            updatedModes.remove(dateString)
+        }
+        prefsStore.saveDayModeOverrides(updatedModes)
+
+        val updatedHalf = if (!nextFull && dateString in stBefore.halfDayDates) {
+            (stBefore.halfDayDates - dateString).also { prefsStore.saveHalfDayDates(it) }
+        } else {
+            stBefore.halfDayDates
+        }
+
+        val updatedThirdSat = if (nextFull && stBefore.thirdSatOverrides[dateString] == false) {
+            stBefore.thirdSatOverrides.toMutableMap().apply { put(dateString, true) }
+                .also { prefsStore.saveThirdSatOverrides(it) }
+        } else {
+            stBefore.thirdSatOverrides
+        }
+
+        _uiState.update { st ->
+            st.copy(
+                dayModeOverrides = updatedModes,
+                halfDayDates = updatedHalf,
+                thirdSatOverrides = updatedThirdSat,
+                payPeriodEvaluation = computePayPeriodEval(
+                    st.selectedPeriod,
+                    st.payPeriodRecordsByDate,
+                    st.holidays,
+                    st.plannedOverrides,
+                    updatedThirdSat,
+                    updatedHalf,
+                    updatedModes,
+                    st.payPeriodTargetPct,
+                    st.nowMillis
+                )
+            )
+        }
+
+        val stAfter = _uiState.value
+        if (existingDay != null) {
+            val mode = if (nextFull) DayScheduleMode.FULL_DAY else DayScheduleMode.STANDARD
+            notificationManager.resetNotifiedIfTargetNotMet(existingDay, stAfter.policy, mode, stAfter.nowMillis)
+        }
+        syncWidgetsAndNotifications()
+    }
+
+    fun toggleHalfDayCredit(dateString: String) {
+        val stBefore = _uiState.value
+        val nextHalf = if (dateString in stBefore.halfDayDates) {
+            stBefore.halfDayDates - dateString
+        } else {
+            stBefore.halfDayDates + dateString
+        }
+        prefsStore.saveHalfDayDates(nextHalf)
+        _uiState.update { st ->
+            st.copy(
+                halfDayDates = nextHalf,
+                payPeriodEvaluation = computePayPeriodEval(
+                    st.selectedPeriod,
+                    st.payPeriodRecordsByDate,
+                    st.holidays,
+                    st.plannedOverrides,
+                    st.thirdSatOverrides,
+                    nextHalf,
+                    st.dayModeOverrides,
+                    st.payPeriodTargetPct,
+                    st.nowMillis
+                )
+            )
+        }
         syncWidgetsAndNotifications()
     }
 
@@ -750,6 +859,7 @@ class AttendanceViewModel(application: Application) : AndroidViewModel(applicati
                     st.plannedOverrides,
                     st.thirdSatOverrides,
                     st.halfDayDates,
+                    st.dayModeOverrides,
                     st.payPeriodTargetPct,
                     st.nowMillis
                 )
@@ -885,6 +995,7 @@ class AttendanceViewModel(application: Application) : AndroidViewModel(applicati
                     st.plannedOverrides,
                     st.thirdSatOverrides,
                     st.halfDayDates,
+                    st.dayModeOverrides,
                     st.payPeriodTargetPct,
                     st.nowMillis
                 )
@@ -907,6 +1018,7 @@ class AttendanceViewModel(application: Application) : AndroidViewModel(applicati
                     next,
                     st.thirdSatOverrides,
                     st.halfDayDates,
+                    st.dayModeOverrides,
                     st.payPeriodTargetPct,
                     st.nowMillis
                 )
@@ -926,6 +1038,7 @@ class AttendanceViewModel(application: Application) : AndroidViewModel(applicati
                     emptyMap(),
                     st.thirdSatOverrides,
                     st.halfDayDates,
+                    st.dayModeOverrides,
                     st.payPeriodTargetPct,
                     st.nowMillis
                 )
@@ -948,6 +1061,7 @@ class AttendanceViewModel(application: Application) : AndroidViewModel(applicati
                     it.plannedOverrides,
                     next,
                     it.halfDayDates,
+                    it.dayModeOverrides,
                     it.payPeriodTargetPct,
                     it.nowMillis
                 )
@@ -971,6 +1085,7 @@ class AttendanceViewModel(application: Application) : AndroidViewModel(applicati
                     it.plannedOverrides,
                     it.thirdSatOverrides,
                     it.halfDayDates,
+                    it.dayModeOverrides,
                     it.payPeriodTargetPct,
                     it.nowMillis
                 )
@@ -1002,6 +1117,7 @@ class AttendanceViewModel(application: Application) : AndroidViewModel(applicati
                     it.plannedOverrides,
                     it.thirdSatOverrides,
                     it.halfDayDates,
+                    it.dayModeOverrides,
                     it.payPeriodTargetPct,
                     it.nowMillis
                 )
@@ -1022,6 +1138,7 @@ class AttendanceViewModel(application: Application) : AndroidViewModel(applicati
                     it.plannedOverrides,
                     it.thirdSatOverrides,
                     it.halfDayDates,
+                    it.dayModeOverrides,
                     it.payPeriodTargetPct,
                     it.nowMillis
                 )
@@ -1134,6 +1251,7 @@ class AttendanceViewModel(application: Application) : AndroidViewModel(applicati
         planned: Map<String, PlannedDayOverride>,
         thirdSat: Map<String, Boolean>,
         halfDays: Set<String>,
+        dayModes: Map<String, DayScheduleMode>,
         targetPct: Double,
         nowMs: Long
     ): PayPeriodEvaluation = PayPeriodCalculator.evaluate(
@@ -1143,6 +1261,7 @@ class AttendanceViewModel(application: Application) : AndroidViewModel(applicati
         overridesByDate = planned,
         thirdSatOverrides = thirdSat,
         halfDayDates = halfDays,
+        fullDaySaturdayDates = dayModes.filterValues { it == DayScheduleMode.FULL_DAY }.keys,
         targetPercentage = targetPct / 100.0,
         referenceNowMillis = nowMs
     )

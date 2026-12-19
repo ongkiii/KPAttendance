@@ -95,6 +95,40 @@ public sealed class PayPeriodAndEsproTests
 
         Assert.Equal(0, novEval.ExcludedThirdSaturdays);
         Assert.True(Math.Abs(novEval.EarnedSoFarWeight - 0.5) < 0.001);
+
+        // Converting a Saturday (e.g. 3rd Saturday Dec 19) to Full Day weights it as 1.0 / 1.0 in Pay Period.
+        var dec19 = IstTime.MakeIst(2026, 12, 19);
+        var decRecords = new Dictionary<string, AttendanceDay>(records)
+        {
+            ["19-12-2026"] = new AttendanceDay(
+                "19-12-2026",
+                dec19,
+                "09:09:00",
+                "17:11:00",
+                "08:02:00",
+                "Present",
+                dec19.AddHours(9).AddMinutes(9),
+                dec19.AddHours(17).AddMinutes(11),
+                8 * 3600 + 120,
+                null,
+                AttendanceStatus.Present)
+        };
+        var satDefault = PayPeriodCalculator.Evaluate(current, decRecords, holidays, new Dictionary<string, PlannedDayOverride>(), referenceNow: dec19);
+        var satFull = PayPeriodCalculator.Evaluate(
+            current,
+            decRecords,
+            holidays,
+            new Dictionary<string, PlannedDayOverride>(),
+            referenceNow: dec19,
+            fullDaySaturdayDates: new HashSet<string> { "19-12-2026" });
+
+        var rowDef = satDefault.Days.First(d => d.DateString == "19-12-2026");
+        var rowFull = satFull.Days.First(d => d.DateString == "19-12-2026");
+        Assert.False(rowDef.IsFullDaySaturday);
+        Assert.Equal(0.5, rowDef.ScheduledWeight);
+        Assert.True(rowFull.IsFullDaySaturday);
+        Assert.Equal(1.0, rowFull.ScheduledWeight);
+        Assert.Equal(1.0, rowFull.EarnedSoFarWeight);
     }
 
     [Fact]

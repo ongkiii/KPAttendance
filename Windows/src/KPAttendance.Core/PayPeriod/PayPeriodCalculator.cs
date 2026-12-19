@@ -109,7 +109,8 @@ public sealed record PayPeriodDaySummary(
     bool IsFuture,
     bool IsToday,
     AttendanceDay? PortalRecord,
-    PayPeriodDayClassification Classification)
+    PayPeriodDayClassification Classification,
+    bool IsFullDaySaturday = false)
 {
     public double ScheduledWeight => Classification.Kind switch
     {
@@ -165,10 +166,12 @@ public static class PayPeriodCalculator
         IReadOnlyDictionary<string, bool>? thirdSatOverrides = null,
         IReadOnlySet<string>? halfDayDates = null,
         double targetPercentage = 0.85,
-        DateTimeOffset? referenceNow = null)
+        DateTimeOffset? referenceNow = null,
+        IReadOnlySet<string>? fullDaySaturdayDates = null)
     {
         thirdSatOverrides ??= new Dictionary<string, bool>();
         halfDayDates ??= new HashSet<string>();
+        fullDaySaturdayDates ??= new HashSet<string>();
 
         var nowIst = IstTime.ToIst(referenceNow ?? IstTime.Now);
         var todayStart = IstTime.StartOfDay(nowIst);
@@ -183,7 +186,9 @@ public static class PayPeriodCalculator
             var isSunday = istCursor.DayOfWeek == DayOfWeek.Sunday;
             var isSaturday = istCursor.DayOfWeek == DayOfWeek.Saturday;
             var isThirdSat = isSaturday && istCursor.Day is >= 15 and <= 21;
-            var baseWeight = isSaturday ? 0.5 : 1.0;
+            var isFullDaySat = isSaturday && fullDaySaturdayDates.Contains(dateStr);
+            var baseWeight = (isSaturday && !isFullDaySat) ? 0.5 : 1.0;
+            var isFullDayHalfCredit = (!isSaturday || isFullDaySat) && halfDayDates.Contains(dateStr);
             var isToday = cursor == todayStart;
             var isFuture = cursor > todayStart;
 
@@ -201,7 +206,7 @@ public static class PayPeriodCalculator
                 if (portalRecord is not null &&
                     portalRecord.Status.Kind is AttendanceStatusKind.Present or AttendanceStatusKind.InProgress)
                 {
-                    var earned = EarnedUnit(baseWeight, !isSaturday && halfDayDates.Contains(dateStr));
+                    var earned = EarnedUnit(baseWeight, isFullDayHalfCredit);
                     classification = PayPeriodDayClassification.Present(earned, baseWeight, portalRecord.Status.Kind == AttendanceStatusKind.InProgress);
                 }
                 else
@@ -218,7 +223,7 @@ public static class PayPeriodCalculator
                 if (portalRecord is not null &&
                     portalRecord.Status.Kind is AttendanceStatusKind.Present or AttendanceStatusKind.InProgress)
                 {
-                    var earned = EarnedUnit(baseWeight, !isSaturday && halfDayDates.Contains(dateStr));
+                    var earned = EarnedUnit(baseWeight, isFullDayHalfCredit);
                     classification = PayPeriodDayClassification.Present(earned, baseWeight, portalRecord.Status.Kind == AttendanceStatusKind.InProgress);
                 }
                 else
@@ -247,22 +252,25 @@ public static class PayPeriodCalculator
                 {
                     explicitThirdSatWorking = true;
                 }
+                else if (isFullDaySat)
+                {
+                    explicitThirdSatWorking = true;
+                }
 
                 var isWorkingThirdSat = serverWorkedOrMarked || explicitThirdSatWorking == true;
                 classification = !isWorkingThirdSat
                     ? PayPeriodDayClassification.ThirdSaturdayOff()
-                    : ClassifyWorkday(baseWeight, true, isFuture, isToday, portalRecord, dayOverride, false);
+                    : ClassifyWorkday(baseWeight, isFuture, isToday, portalRecord, dayOverride, isFullDayHalfCredit);
             }
             else
             {
                 classification = ClassifyWorkday(
                     baseWeight,
-                    isSaturday,
                     isFuture,
                     isToday,
                     portalRecord,
                     dayOverride,
-                    !isSaturday && halfDayDates.Contains(dateStr));
+                    isFullDayHalfCredit);
             }
 
             summaries.Add(new PayPeriodDaySummary(
@@ -273,7 +281,8 @@ public static class PayPeriodCalculator
                 isFuture,
                 isToday,
                 portalRecord,
-                classification));
+                classification,
+                isFullDaySat));
 
             cursor = IstTime.MakeIst(istCursor.Year, istCursor.Month, istCursor.Day).AddDays(1);
             var nextIst = IstTime.ToIst(cursor);
@@ -351,7 +360,6 @@ public static class PayPeriodCalculator
 
     private static PayPeriodDayClassification ClassifyWorkday(
         double baseWeight,
-        bool isSaturday,
         bool isFuture,
         bool isToday,
         AttendanceDay? portalRecord,
@@ -383,13 +391,10 @@ public static class PayPeriodCalculator
 
                 case AttendanceStatusKind.Partial:
                     var worked = portalRecord.WorkedDurationSeconds();
-                    if (isSaturday && worked >= 4 * 3600)
+                    if (worked >= 4 * 3600)
                     {
-                        return PayPeriodDayClassification.Present(0.5, 0.5, false);
-                    }
-                    if (!isSaturday && worked >= 4 * 3600)
-                    {
-                        return PayPeriodDayClassification.Present(0.5, 1.0, false);
+                        var full = Math.Abs(baseWeight - 0.5) < 1e-6 ? 0.5 : 1.0;
+                        return PayPeriodDayClassification.Present(0.5, full, false);
                     }
                     return PayPeriodDayClassification.Absent(baseWeight, baseWeight);
 

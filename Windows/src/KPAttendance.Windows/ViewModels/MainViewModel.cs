@@ -150,7 +150,8 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
             _payConfig.ThirdSatOverrides,
             _payConfig.HalfDayDates,
             _payConfig.TargetPercentage / 100.0,
-            initialNow);
+            initialNow,
+            BuildFullDaySaturdaySet());
 
         _trayHost.LeftClicked += () => ToggleFlyoutRequested?.Invoke();
         _trayHost.OpenDashboardRequested += () => OpenDashboardRequested?.Invoke();
@@ -1905,6 +1906,47 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
         SavePayConfigAndRecompute();
     }
 
+    private HashSet<string> BuildFullDaySaturdaySet() =>
+        _settings.DayModeOverrides
+            .Where(kv => kv.Value == DayScheduleMode.FullDay)
+            .Select(kv => kv.Key)
+            .ToHashSet(StringComparer.Ordinal);
+
+    public void ToggleSaturdayFullDay(string dateString)
+    {
+        bool isCurrentlyFull = _settings.DayModeOverrides.TryGetValue(dateString, out var existingMode)
+            && existingMode == DayScheduleMode.FullDay;
+        bool nextFull = !isCurrentlyFull;
+
+        if (nextFull)
+        {
+            _settings.DayModeOverrides[dateString] = DayScheduleMode.FullDay;
+            if (_payConfig.ThirdSatOverrides.TryGetValue(dateString, out var thirdOv) && !thirdOv)
+            {
+                _payConfig.ThirdSatOverrides[dateString] = true;
+                _dataStore.SavePayPeriodConfig(_payConfig);
+            }
+        }
+        else
+        {
+            _settings.DayModeOverrides.Remove(dateString);
+            if (_payConfig.HalfDayDates.Remove(dateString))
+            {
+                _dataStore.SavePayPeriodConfig(_payConfig);
+            }
+        }
+
+        if (TodayRecord is { } today && today.DateString == dateString)
+        {
+            var nextMode = nextFull ? DayScheduleMode.FullDay : DayScheduleMode.Standard;
+            if (!today.MeetsTarget(Policy, nextMode, _now) && _settings.LastNotifiedDateString == dateString)
+            {
+                _settings.LastNotifiedDateString = null;
+            }
+        }
+        SaveSettingsAndRefresh();
+    }
+
     public void ToggleHalfDayCredit(string dateString)
     {
         if (!_payConfig.HalfDayDates.Add(dateString))
@@ -1960,7 +2002,8 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
             _payConfig.ThirdSatOverrides,
             _payConfig.HalfDayDates,
             _payConfig.TargetPercentage / 100.0,
-            _now);
+            _now,
+            BuildFullDaySaturdaySet());
         RebuildPayPeriodLists();
         NotifyPayPeriodComputed();
     }
@@ -1968,6 +2011,7 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
     private void SaveSettingsAndRefresh()
     {
         _dataStore.SaveSettings(_settings);
+        RecomputePayEvaluation();
         RebuildDayCollections();
         RefreshAllComputed();
         UpdateTrayVisuals();
@@ -2155,11 +2199,14 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
                 ? $"{rec.InTimeText} – {rec.OutTimeText}"
                 : string.Empty;
 
+            bool isFullWeightSat = day.IsSaturday && day.IsFullDaySaturday;
+            bool isFullWeightDay = !day.IsSaturday || isFullWeightSat;
+            string satWeightLabel = isFullWeightSat ? "1.0" : "0.5";
             string subBadgeText = day.IsSaturday
-                ? (day.IsThirdSaturday ? "3rd Sat (0.5)" : "Sat (0.5)")
+                ? (day.IsThirdSaturday ? $"3rd Sat ({satWeightLabel})" : $"Sat ({satWeightLabel})")
                 : (day.IsToday ? "Today" : string.Empty);
 
-            bool canCreditHalf = !day.IsSaturday && !day.IsFuture &&
+            bool canCreditHalf = isFullWeightDay && !day.IsFuture &&
                                  day.PortalRecord?.Status.Kind == AttendanceStatusKind.Present;
             bool isHalf = _payConfig.HalfDayDates.Contains(day.DateString);
 
@@ -2170,13 +2217,14 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
             var existingHol = _payConfig.Holidays.FirstOrDefault(h => h.DateString == day.DateString);
             bool canToggleHol = existingHol is not null && !existingHol.Kind.IsGuaranteed();
 
+            var subBadgeAccent = isFullWeightSat ? UiPalette.AccentBlue : (day.IsSaturday ? UiPalette.OffDayIndigo : UiPalette.AccentBlue);
             PayPeriodLedgerRows.Add(new PayPeriodDayRowItem(
                 DateString: day.DateString,
                 Date: day.Date,
                 ShortDate: TimeFormatting.ShortDate(day.Date),
                 SubBadgeText: subBadgeText,
-                SubBadgeBrush: day.IsSaturday ? UiPalette.OffDayIndigoBrush : UiPalette.AccentBlueBrush,
-                SubBadgeBgBrush: UiPalette.Translucent(day.IsSaturday ? UiPalette.OffDayIndigo : UiPalette.AccentBlue, 28),
+                SubBadgeBrush: UiPalette.FrozenBrush(subBadgeAccent),
+                SubBadgeBgBrush: UiPalette.Translucent(subBadgeAccent, 28),
                 IsToday: day.IsToday,
                 RowBgBrush: day.IsToday ? UiPalette.TodayRowBg : UiPalette.NeutralRowBg,
                 StatusLabel: label,
@@ -2186,9 +2234,11 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
                 CanManageActions: day.Classification.Kind != PayPeriodDayClassificationKind.Sunday,
                 IsFutureOrToday: day.IsFuture || day.IsToday,
                 IsSaturday: day.IsSaturday,
-                CanPlanHalfLeave: (day.IsFuture || day.IsToday) && !day.IsSaturday,
+                CanPlanHalfLeave: (day.IsFuture || day.IsToday) && isFullWeightDay,
                 CanToggleHalfDayCredit: canCreditHalf,
                 HalfDayCreditLabel: isHalf ? "Credit as Full Day (1.0)" : "Credit as Half-Day (0.5)",
+                IsFullDaySaturday: isFullWeightSat,
+                FullDaySaturdayToggleLabel: isFullWeightSat ? "Revert Saturday to Half-Day (0.5)" : "Convert Saturday to Full Day (1.0)",
                 IsThirdSaturday: day.IsThirdSaturday,
                 ThirdSatToggleLabel: isThirdWorking ? "Set 3rd Saturday as Off" : "Mark 3rd Saturday as Working (0.5)",
                 CanToggleHoliday: canToggleHol,

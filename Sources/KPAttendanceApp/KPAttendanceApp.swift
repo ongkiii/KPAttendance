@@ -236,12 +236,14 @@ private struct DashboardContainerView: View {
                 }
             )
             payStore.absorbCachedSnapshots()
+            payStore.syncDayModeOverrides(store.dayModeOverrides)
             store.publishWidgetSnapshot(payPeriodEvaluation: payStore.evaluation)
             NSApp.setActivationPolicy(.regular)
             NSApp.activate(ignoringOtherApps: true)
         }
         .onChange(of: store.snapshot?.fetchedAt) { _, _ in
             payStore.absorbCachedSnapshots()
+            payStore.syncDayModeOverrides(store.dayModeOverrides)
             store.publishWidgetSnapshot(payPeriodEvaluation: payStore.evaluation)
         }
         .onChange(of: payStore.evaluation) { _, newEval in
@@ -250,7 +252,8 @@ private struct DashboardContainerView: View {
         .onChange(of: store.policy) { _, _ in
             store.publishWidgetSnapshot(payPeriodEvaluation: payStore.evaluation)
         }
-        .onChange(of: store.dayModeOverrides) { _, _ in
+        .onChange(of: store.dayModeOverrides) { _, newOverrides in
+            payStore.syncDayModeOverrides(newOverrides)
             store.publishWidgetSnapshot(payPeriodEvaluation: payStore.evaluation)
         }
     }

@@ -199,13 +199,27 @@ public final class AttendanceStore {
             from: activeDays,
             policy: policy,
             modeLookup: { [dayModeOverrides, policy] day in
-                if policy.isSaturday(day.date) || policy.isSunday(day.date) {
-                    return .standard
-                }
-                return dayModeOverrides[day.dateString] ?? .standard
+                policy.resolvedMode(dayModeOverrides[day.dateString], on: day.date)
             },
             at: now
         )
+    }
+
+    public func setSaturdayFullDay(_ isFullDay: Bool, for dateString: String) {
+        if let day = activeDays.first(where: { $0.dateString == dateString })
+            ?? currentMonthSnapshot?.days.first(where: { $0.dateString == dateString }) {
+            setMode(isFullDay ? .fullDay : .standard, for: day)
+            return
+        }
+        if isFullDay {
+            dayModeOverrides[dateString] = .fullDay
+        } else if dayModeOverrides[dateString] == .fullDay {
+            dayModeOverrides.removeValue(forKey: dateString)
+        }
+        if let encoded = try? JSONEncoder().encode(dayModeOverrides) {
+            defaults.set(encoded, forKey: Keys.dayModeOverrides)
+        }
+        publishWidgetSnapshot()
     }
 
     public var menuBarLabelText: String {

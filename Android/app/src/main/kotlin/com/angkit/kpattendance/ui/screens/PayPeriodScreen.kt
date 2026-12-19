@@ -61,6 +61,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import com.angkit.kpattendance.core.model.AttendanceStatus
 import com.angkit.kpattendance.core.payperiod.HolidayCatalog
 import com.angkit.kpattendance.core.payperiod.HolidayKind
 import com.angkit.kpattendance.core.payperiod.PayPeriodDayClassification
@@ -74,6 +75,7 @@ import com.angkit.kpattendance.ui.components.CircularProgressRing
 import com.angkit.kpattendance.ui.components.ErrorRetryBanner
 import com.angkit.kpattendance.ui.components.FallbackStatusBanner
 import com.angkit.kpattendance.ui.theme.KPAttendanceTheme
+import com.angkit.kpattendance.ui.theme.KpBlue
 import com.angkit.kpattendance.ui.theme.KpGreen
 import com.angkit.kpattendance.ui.theme.KpIndigo
 import com.angkit.kpattendance.ui.theme.KpOrange
@@ -94,6 +96,8 @@ fun PayPeriodScreen(
     onSetPlannedOverride: (String, PlannedDayOverride) -> Unit,
     onClearPlannedLeaves: () -> Unit,
     onToggleThirdSaturdayWorking: (String) -> Unit,
+    onToggleSaturdayFullDay: (String) -> Unit,
+    onToggleHalfDayCredit: (String) -> Unit,
     onToggleHoliday: (String) -> Unit,
     onAddCustomHoliday: (Long, String) -> Unit,
     onRemoveCustomHoliday: (String) -> Unit,
@@ -244,6 +248,8 @@ fun PayPeriodScreen(
                     state = state,
                     onSetPlannedOverride = onSetPlannedOverride,
                     onToggleThirdSaturdayWorking = onToggleThirdSaturdayWorking,
+                    onToggleSaturdayFullDay = onToggleSaturdayFullDay,
+                    onToggleHalfDayCredit = onToggleHalfDayCredit,
                     onToggleHoliday = onToggleHoliday,
                     onAddCampusHoliday = onAddCustomHoliday
                 )
@@ -424,6 +430,8 @@ private fun PayPeriodDayRow(
     state: AttendanceUiState,
     onSetPlannedOverride: (String, PlannedDayOverride) -> Unit,
     onToggleThirdSaturdayWorking: (String) -> Unit,
+    onToggleSaturdayFullDay: (String) -> Unit,
+    onToggleHalfDayCredit: (String) -> Unit,
     onToggleHoliday: (String) -> Unit,
     onAddCampusHoliday: (Long, String) -> Unit
 ) {
@@ -446,16 +454,17 @@ private fun PayPeriodDayRow(
                         fontWeight = if (day.isToday) FontWeight.Bold else FontWeight.Medium
                     )
                 )
+                val satWeightLabel = if (day.isFullDaySaturday) "1.0" else "0.5"
                 val sub = when {
-                    day.isThirdSaturday -> "3rd Sat (0.5)"
-                    day.isSaturday -> "Saturday (0.5)"
+                    day.isThirdSaturday -> "3rd Sat ($satWeightLabel)"
+                    day.isSaturday -> "Saturday ($satWeightLabel)"
                     day.isToday -> "Today"
                     else -> "Weekday"
                 }
                 Text(
                     text = sub,
                     style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    color = if (day.isFullDaySaturday) KpBlue else MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
 
@@ -500,6 +509,7 @@ private fun PayPeriodDayRow(
                     )
                 }
                 DropdownMenu(expanded = menuExpanded, onDismissRequest = { menuExpanded = false }) {
+                    val isFullWeightDay = !day.isSaturday || day.isFullDaySaturday
                     if (day.isFuture || day.isToday) {
                         DropdownMenuItem(
                             text = { Text("Clear Planned Leave") },
@@ -509,21 +519,45 @@ private fun PayPeriodDayRow(
                             }
                         )
                         DropdownMenuItem(
-                            text = { Text("Plan Full Leave") },
+                            text = { Text("Plan Full Leave (-${if (isFullWeightDay) "1.0" else "0.5"})") },
                             onClick = {
                                 menuExpanded = false
                                 onSetPlannedOverride(day.dateString, PlannedDayOverride.PLANNED_FULL_LEAVE)
                             }
                         )
-                        if (!day.isSaturday) {
+                        if (isFullWeightDay) {
                             DropdownMenuItem(
-                                text = { Text("Plan Half-Day Leave") },
+                                text = { Text("Plan Half-Day Leave (-0.5)") },
                                 onClick = {
                                     menuExpanded = false
                                     onSetPlannedOverride(day.dateString, PlannedDayOverride.PLANNED_HALF_LEAVE)
                                 }
                             )
                         }
+                    }
+                    if (isFullWeightDay && !day.isFuture && day.portalRecord?.status == AttendanceStatus.Present) {
+                        val isHalf = day.dateString in state.halfDayDates
+                        DropdownMenuItem(
+                            text = { Text(if (isHalf) "Credit as Full Day (1.0)" else "Credit as Half-Day (0.5)") },
+                            onClick = {
+                                menuExpanded = false
+                                onToggleHalfDayCredit(day.dateString)
+                            }
+                        )
+                    }
+                    if (day.isSaturday) {
+                        DropdownMenuItem(
+                            text = {
+                                Text(
+                                    if (day.isFullDaySaturday) "Revert Saturday to Half-Day (0.5)"
+                                    else "Convert Saturday to Full Day (1.0)"
+                                )
+                            },
+                            onClick = {
+                                menuExpanded = false
+                                onToggleSaturdayFullDay(day.dateString)
+                            }
+                        )
                     }
                     if (day.isThirdSaturday) {
                         val isWorking = state.thirdSatOverrides[day.dateString]
@@ -708,6 +742,8 @@ private fun PayPeriodPreview() {
             onSetPlannedOverride = { _, _ -> },
             onClearPlannedLeaves = {},
             onToggleThirdSaturdayWorking = {},
+            onToggleSaturdayFullDay = {},
+            onToggleHalfDayCredit = {},
             onToggleHoliday = {},
             onAddCustomHoliday = { _, _ -> },
             onRemoveCustomHoliday = {},

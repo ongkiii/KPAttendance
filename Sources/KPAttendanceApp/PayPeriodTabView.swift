@@ -382,7 +382,7 @@ struct PayPeriodTabView: View {
 
             LazyVStack(spacing: 6) {
                 ForEach(filtered) { day in
-                    PayPeriodDayRow(day: day, payStore: payStore)
+                    PayPeriodDayRow(day: day, store: store, payStore: payStore)
                 }
             }
         }
@@ -548,6 +548,7 @@ private struct PayKPI: View {
 
 private struct PayPeriodDayRow: View {
     let day: PayPeriodDaySummary
+    @Bindable var store: AttendanceStore
     @Bindable var payStore: PayPeriodStore
 
     var body: some View {
@@ -557,7 +558,11 @@ private struct PayPeriodDayRow: View {
                 .frame(width: 96, alignment: .leading)
 
             if day.isSaturday {
-                StatusPill(text: day.isThirdSaturday ? "3rd Sat (0.5)" : "Sat (0.5)", color: AppTheme.offDayColor)
+                let satWeightLabel = day.isFullDaySaturday ? "1.0" : "0.5"
+                StatusPill(
+                    text: day.isThirdSaturday ? "3rd Sat (\(satWeightLabel))" : "Sat (\(satWeightLabel))",
+                    color: day.isFullDaySaturday ? .blue : AppTheme.offDayColor
+                )
                     .frame(width: 86, alignment: .leading)
             } else {
                 Text(day.isToday ? "Today" : " ")
@@ -622,10 +627,10 @@ private struct PayPeriodDayRow: View {
                     Button("Clear Planned Leave") {
                         payStore.setPlannedOverride(.none, for: day.dateString)
                     }
-                    Button("Plan Full Leave (-\(day.isSaturday ? "0.5" : "1.0"))") {
+                    Button("Plan Full Leave (-\((!day.isSaturday || day.isFullDaySaturday) ? "1.0" : "0.5"))") {
                         payStore.setPlannedOverride(.plannedFullLeave, for: day.dateString)
                     }
-                    if !day.isSaturday {
+                    if !day.isSaturday || day.isFullDaySaturday {
                         Button("Plan Half-Day Leave (-0.5)") {
                             payStore.setPlannedOverride(.plannedHalfLeave, for: day.dateString)
                         }
@@ -633,10 +638,20 @@ private struct PayPeriodDayRow: View {
                     Divider()
                 }
 
-                if !day.isSaturday && !day.isFuture, let rec = day.portalRecord, rec.status == .present {
+                if (!day.isSaturday || day.isFullDaySaturday) && !day.isFuture, let rec = day.portalRecord, rec.status == .present {
                     let isHalf = payStore.halfDayDates.contains(day.dateString)
                     Button(isHalf ? "Credit as Full Day (1.0)" : "Credit as Half-Day (0.5)") {
                         payStore.toggleHalfDayCredit(dateString: day.dateString)
+                    }
+                    Divider()
+                }
+
+                if day.isSaturday {
+                    let nextFull = !day.isFullDaySaturday
+                    Button(day.isFullDaySaturday ? "Revert Saturday to Half-Day (0.5)" : "Convert Saturday to Full Day (1.0)") {
+                        store.setSaturdayFullDay(nextFull, for: day.dateString)
+                        payStore.syncDayModeOverrides(store.dayModeOverrides)
+                        payStore.markWorkingThirdSatForFullDay(nextFull, dateString: day.dateString)
                     }
                     Divider()
                 }

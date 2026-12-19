@@ -73,6 +73,7 @@ struct KPAttendanceiOSApp: App {
             return
         }
         payStore.absorbCachedSnapshots()
+        payStore.syncDayModeOverrides(store.dayModeOverrides)
         store.publishWidgetSnapshot(payPeriodEvaluation: payStore.evaluation)
         liveActivity.syncWidgets()
         let currentStore = store
