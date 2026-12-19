@@ -3,6 +3,11 @@
 All notable changes to **KP Attendance** (macOS & iOS) are documented here.
 Every push to `main` automatically updates GitHub Releases and builds synchronized artifacts for all three platforms (`KPAttendance-v<version>-macOS.zip`, `KPAttendance-v<version>-unsigned.ipa`, and `KPAttendance-v<version>.apk`).
 
+## [v1.1.15] - 2026-12-19
+
+### Changes
+- feat: backfill Saturday out-time via Work Diary, allow Full Day (7h) Saturdays, and add configurable campus punch-in timings (3d6434d)
+
 ## [v1.1.14] - 2026-12-10
 
 ### Changes
