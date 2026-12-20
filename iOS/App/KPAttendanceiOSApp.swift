@@ -123,7 +123,7 @@ struct KPAttendanceiOSApp: App {
                         iOSAnalyticsView(store: store)
                             .tabItem { Label("Analytics", systemImage: "chart.bar.xaxis") }
 
-                        iOSSettingsView(store: store)
+                        iOSSettingsView(store: store, payStore: payStore)
                             .tabItem { Label("Settings", systemImage: "gearshape") }
                     }
                 }

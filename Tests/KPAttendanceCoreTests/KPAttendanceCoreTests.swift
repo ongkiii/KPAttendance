@@ -906,4 +906,60 @@ struct KPAttendanceCoreTests {
         #expect(stillRunning.days[0].status == .inProgress)
         #expect(stillRunning.days[0].outDate == nil)
     }
+
+    @Test("Configurable pay period cycle range supports Bangalore 21st-20th and calendar month 1st-end")
+    func configurablePayPeriodCycleRange() throws {
+        // Default 28th -> 27th
+        #expect(PayPeriodIdentifier.defaultCycleStartDay == 28)
+        #expect(PayPeriodIdentifier(endYear: 2026, endMonth: 12).cycleRangeDisplay == "28th → 27th")
+
+        // Bangalore (BGR) 21st -> 20th cycle boundaries
+        let dec20 = makeISTDate(year: 2026, month: 12, day: 20, hour: 18, minute: 0, second: 0)
+        let bgrDec = PayPeriodIdentifier.current(at: dec20, cycleStartDay: 21)
+        #expect(bgrDec == PayPeriodIdentifier(endYear: 2026, endMonth: 12, cycleStartDay: 21))
+        #expect(bgrDec.startYearMonth.year == 2026)
+        #expect(bgrDec.startYearMonth.month == 11)
+        #expect(bgrDec.startDate == makeISTDate(year: 2026, month: 11, day: 21))
+        #expect(bgrDec.endDate == makeISTDate(year: 2026, month: 12, day: 20))
+        #expect(bgrDec.displayTitle == "21 Nov – 20 Dec 2026")
+        #expect(bgrDec.cycleRangeDisplay == "21st → 20th")
+
+        let dec21 = makeISTDate(year: 2026, month: 12, day: 21, hour: 9, minute: 0, second: 0)
+        let bgrJan = PayPeriodIdentifier.current(at: dec21, cycleStartDay: 21)
+        #expect(bgrJan == PayPeriodIdentifier(endYear: 2027, endMonth: 1, cycleStartDay: 21))
+        #expect(bgrJan.startYearMonth.year == 2026)
+        #expect(bgrJan.startYearMonth.month == 12)
+        #expect(bgrJan.startDate == makeISTDate(year: 2026, month: 12, day: 21))
+        #expect(bgrJan.endDate == makeISTDate(year: 2027, month: 1, day: 20))
+        #expect(bgrJan.stepped(by: -1) == bgrDec)
+
+        let eval = PayPeriodCalculator.evaluate(
+            period: bgrDec,
+            recordsByDate: [:],
+            holidaysByDate: [:],
+            overridesByDate: [:],
+            referenceNow: dec20
+        )
+        #expect(eval.days.count == 30)
+        #expect(eval.days.first?.dateString == "21-11-2026")
+        #expect(eval.days.last?.dateString == "20-12-2026")
+
+        // Calendar month (cycleStartDay == 1), including leap vs non-leap February
+        let febNonLeap = PayPeriodIdentifier(endYear: 2026, endMonth: 2, cycleStartDay: 1)
+        #expect(febNonLeap.startYearMonth.year == 2026)
+        #expect(febNonLeap.startYearMonth.month == 2)
+        #expect(febNonLeap.startDate == makeISTDate(year: 2026, month: 2, day: 1))
+        #expect(febNonLeap.endDate == makeISTDate(year: 2026, month: 2, day: 28))
+        #expect(febNonLeap.cycleRangeDisplay == "1st → Month End")
+
+        let febLeap = PayPeriodIdentifier(endYear: 2024, endMonth: 2, cycleStartDay: 1)
+        #expect(febLeap.endDate == makeISTDate(year: 2024, month: 2, day: 29))
+
+        // Out-of-range clamp & backward-compatible JSON decode
+        #expect(PayPeriodIdentifier.sanitizeStartDay(0) == 1)
+        #expect(PayPeriodIdentifier.sanitizeStartDay(31) == 28)
+        let legacyJSON = #"{"endYear":2026,"endMonth":12}"#.data(using: .utf8)!
+        let decoded = try JSONDecoder().decode(PayPeriodIdentifier.self, from: legacyJSON)
+        #expect(decoded == PayPeriodIdentifier(endYear: 2026, endMonth: 12, cycleStartDay: 28))
+    }
 }

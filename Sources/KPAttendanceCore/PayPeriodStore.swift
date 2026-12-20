@@ -1,7 +1,7 @@
 import Foundation
 import Observation
 
-/// Isolated state & persistence for the 28th -> 27th Pay Period (85% target) tracker.
+/// Isolated state & persistence for the Pay Period attendance (85% target) tracker.
 /// Does not mutate `AttendanceStore`'s selected calendar month or dashboard views.
 @MainActor
 @Observable
@@ -16,6 +16,7 @@ public final class PayPeriodStore {
     public var targetPercentage: Double = 85.0 {
         didSet { persistConfig() }
     }
+    public private(set) var cycleStartDay: Int = PayPeriodIdentifier.defaultCycleStartDay
 
     public private(set) var isSyncing: Bool = false
     public private(set) var lastSyncedAt: Date?
@@ -39,11 +40,13 @@ public final class PayPeriodStore {
         static let halfDayDates = "kp.payperiod.halfDayDates.v1"
         static let dayModeOverrides = "kp.policy.dayModeOverrides"
         static let targetPct = "kp.payperiod.targetPct.v1"
+        static let cycleStartDay = "kp.payperiod.cycleStartDay.v1"
     }
 
     public init() {
         self.selectedPeriod = PayPeriodIdentifier.current()
         loadPersistedState()
+        self.selectedPeriod = PayPeriodIdentifier.current(cycleStartDay: cycleStartDay)
         loadCachedSnapshotsForPeriod()
     }
 
@@ -80,7 +83,16 @@ public final class PayPeriodStore {
     }
 
     public func jumpToCurrentPeriod() {
-        selectedPeriod = PayPeriodIdentifier.current()
+        selectedPeriod = PayPeriodIdentifier.current(cycleStartDay: cycleStartDay)
+        loadCachedSnapshotsForPeriod()
+    }
+
+    public func setCycleStartDay(_ day: Int) {
+        let safeDay = PayPeriodIdentifier.sanitizeStartDay(day)
+        guard cycleStartDay != safeDay else { return }
+        cycleStartDay = safeDay
+        selectedPeriod = PayPeriodIdentifier.current(cycleStartDay: safeDay)
+        persistConfig()
         loadCachedSnapshotsForPeriod()
     }
 
@@ -94,7 +106,7 @@ public final class PayPeriodStore {
         loadCachedSnapshotsForPeriod()
     }
 
-    /// Syncs both calendar months that overlap `selectedPeriod` (28th prev month -> 27th end month)
+    /// Syncs calendar month(s) that overlap `selectedPeriod` (1 or 2 months depending on cycle start day)
     /// using the shared `KnowledgeProClient` actor so single-session locks are respected.
     /// Falls back strictly secondarily to `ESProClient` only when KnowledgePro fails.
     public func syncPeriod(
@@ -421,6 +433,9 @@ public final class PayPeriodStore {
         if let pct = defaults.object(forKey: Keys.targetPct) as? Double, pct >= 50 && pct <= 100 {
             targetPercentage = pct
         }
+        if let savedDay = defaults.object(forKey: Keys.cycleStartDay) as? Int {
+            cycleStartDay = PayPeriodIdentifier.sanitizeStartDay(savedDay)
+        }
     }
 
     private func persistConfig() {
@@ -437,5 +452,6 @@ public final class PayPeriodStore {
             defaults.set(data, forKey: Keys.halfDayDates)
         }
         defaults.set(targetPercentage, forKey: Keys.targetPct)
+        defaults.set(cycleStartDay, forKey: Keys.cycleStartDay)
     }
 }

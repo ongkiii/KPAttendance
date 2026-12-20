@@ -114,6 +114,20 @@ struct iOSPayPeriodView: View {
                     store.publishWidgetSnapshot(payPeriodEvaluation: payStore.evaluation)
                 }
             }
+            .onChange(of: payStore.selectedPeriod) { _, _ in
+                payStore.absorbCachedSnapshots()
+                guard !payStore.hasCachedBothMonths, !payStore.isSyncing else { return }
+                Task {
+                    await payStore.syncPeriod(
+                        using: store.client,
+                        esproClient: store.esproClient,
+                        existingProfile: store.currentMonthSnapshot?.profile ?? store.snapshot?.profile,
+                        releaseSessionAfterSync: store.releaseSessionAfterSync,
+                        useESProFallback: store.esproFallbackEnabled
+                    )
+                    store.publishWidgetSnapshot(payPeriodEvaluation: payStore.evaluation)
+                }
+            }
         }
     }
 
@@ -175,9 +189,34 @@ struct iOSPayPeriodView: View {
             VStack(spacing: 2) {
                 Text(payStore.selectedPeriod.displayTitle)
                     .font(.subheadline.weight(.semibold).monospacedDigit())
-                Text("28th → 27th • Min 85%")
+                Menu {
+                    ForEach(PayPeriodCyclePreset.all) { preset in
+                        Button {
+                            payStore.setCycleStartDay(preset.startDay)
+                            store.publishWidgetSnapshot(payPeriodEvaluation: payStore.evaluation)
+                        } label: {
+                            if payStore.cycleStartDay == preset.startDay {
+                                Label("\(preset.title) • \(preset.subtitle)", systemImage: "checkmark")
+                            } else {
+                                Text("\(preset.title) • \(preset.subtitle)")
+                            }
+                        }
+                    }
+                    if payStore.selectedPeriod != PayPeriodIdentifier.current(cycleStartDay: payStore.cycleStartDay) {
+                        Divider()
+                        Button("Jump to Current Cycle") {
+                            payStore.jumpToCurrentPeriod()
+                        }
+                    }
+                } label: {
+                    HStack(spacing: 4) {
+                        Text("\(payStore.selectedPeriod.cycleRangeDisplay) • Min \(Int(payStore.targetPercentage))%")
+                        Image(systemName: "chevron.down")
+                            .font(.system(size: 8, weight: .bold))
+                    }
                     .font(.caption2)
                     .foregroundStyle(.secondary)
+                }
             }
             Spacer()
 
@@ -276,7 +315,7 @@ struct iOSPayPeriodView: View {
 
     private func ledgerSection(eval: PayPeriodEvaluation) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("Period Days (28th → 27th)")
+            Text("Period Days (\(payStore.selectedPeriod.cycleRangeDisplay))")
                 .font(.headline)
 
             ForEach(eval.days) { day in

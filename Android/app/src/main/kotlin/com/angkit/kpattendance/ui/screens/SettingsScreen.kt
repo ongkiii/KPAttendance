@@ -4,6 +4,7 @@ import android.app.TimePickerDialog
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -21,6 +22,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
@@ -56,6 +58,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.angkit.kpattendance.core.model.SchedulePolicy
+import com.angkit.kpattendance.core.payperiod.PayPeriodCyclePresets
+import com.angkit.kpattendance.core.payperiod.PayPeriodIdentifier
 import com.angkit.kpattendance.core.update.AppVersionUtils
 import com.angkit.kpattendance.core.util.TimeFormatting
 import com.angkit.kpattendance.ui.AttendanceUiState
@@ -71,6 +75,7 @@ import kotlin.math.roundToInt
 fun SettingsScreen(
     state: AttendanceUiState,
     onUpdatePolicy: ((SchedulePolicy) -> SchedulePolicy) -> Unit,
+    onSetPayPeriodCycleStartDay: (Int) -> Unit = {},
     onSetReleaseSessionAfterSync: (Boolean) -> Unit,
     onSetNotificationsEnabled: (Boolean) -> Unit,
     onSetLiveShiftNotificationEnabled: (Boolean) -> Unit,
@@ -212,6 +217,95 @@ fun SettingsScreen(
                 ) {
                     Text("Reset Rules & Campus Timings to Defaults")
                 }
+            }
+
+            SectionCard(title = "Pay Period Cycle Range (85% Target)") {
+                for (preset in PayPeriodCyclePresets.all) {
+                    val selected = state.payPeriodCycleStartDay == preset.startDay
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = if (selected) KpBlue.copy(alpha = 0.12f) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                        border = if (selected) BorderStroke(1.dp, KpBlue) else null,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { onSetPayPeriodCycleStartDay(preset.startDay) }
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = preset.title,
+                                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold)
+                                )
+                                Text(
+                                    text = preset.subtitle,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            if (selected) {
+                                Icon(
+                                    imageVector = Icons.Default.Check,
+                                    contentDescription = "Selected",
+                                    tint = KpBlue,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+                HorizontalDivider()
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Custom Cycle Start Day", style = MaterialTheme.typography.bodyMedium)
+                        Text(
+                            text = PayPeriodIdentifier.cycleRangeDisplay(state.payPeriodCycleStartDay),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = KpBlue
+                        )
+                    }
+                    FilledTonalIconButton(
+                        onClick = { onSetPayPeriodCycleStartDay((state.payPeriodCycleStartDay - 1).coerceAtLeast(1)) },
+                        enabled = state.payPeriodCycleStartDay > 1,
+                        modifier = Modifier.size(32.dp)
+                    ) {
+                        Icon(Icons.Default.Remove, contentDescription = "Decrease start day", modifier = Modifier.size(16.dp))
+                    }
+                    Spacer(Modifier.width(8.dp))
+                    Surface(
+                        shape = RoundedCornerShape(8.dp),
+                        color = MaterialTheme.colorScheme.surfaceVariant
+                    ) {
+                        Text(
+                            text = PayPeriodIdentifier.ordinalDay(state.payPeriodCycleStartDay),
+                            style = MaterialTheme.typography.labelLarge.copy(
+                                fontFamily = FontFamily.Monospace,
+                                fontWeight = FontWeight.SemiBold
+                            ),
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                        )
+                    }
+                    Spacer(Modifier.width(8.dp))
+                    FilledTonalIconButton(
+                        onClick = { onSetPayPeriodCycleStartDay((state.payPeriodCycleStartDay + 1).coerceAtMost(28)) },
+                        enabled = state.payPeriodCycleStartDay < 28,
+                        modifier = Modifier.size(32.dp)
+                    ) {
+                        Icon(Icons.Default.Add, contentDescription = "Increase start day", modifier = Modifier.size(16.dp))
+                    }
+                }
+                Text(
+                    text = "Active cycle: ${state.selectedPeriod.cycleRangeDisplay} (${state.selectedPeriod.displayTitle}). Use 28th → 27th for Christ NCR or 21st → 20th for Bangalore (BGR).",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
             }
 
             SectionCard(title = "Portal Sync & Notifications") {

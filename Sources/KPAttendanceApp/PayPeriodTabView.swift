@@ -111,6 +111,20 @@ struct PayPeriodTabView: View {
         .onChange(of: store.snapshot?.fetchedAt) { _, _ in
             payStore.absorbCachedSnapshots()
         }
+        .onChange(of: payStore.selectedPeriod) { _, _ in
+            payStore.absorbCachedSnapshots()
+            guard !payStore.hasCachedBothMonths, !payStore.isSyncing else { return }
+            Task {
+                await payStore.syncPeriod(
+                    using: store.client,
+                    esproClient: store.esproClient,
+                    existingProfile: store.currentMonthSnapshot?.profile ?? store.snapshot?.profile,
+                    releaseSessionAfterSync: store.releaseSessionAfterSync,
+                    useESProFallback: store.esproFallbackEnabled
+                )
+                store.publishWidgetSnapshot(payPeriodEvaluation: payStore.evaluation)
+            }
+        }
         .sheet(isPresented: $showESProSheet) {
             ESProWebSignInSheet(store: store)
         }
@@ -141,7 +155,7 @@ struct PayPeriodTabView: View {
                 .buttonStyle(.bordered)
                 .controlSize(.small)
 
-                if payStore.selectedPeriod != PayPeriodIdentifier.current() {
+                if payStore.selectedPeriod != PayPeriodIdentifier.current(cycleStartDay: payStore.cycleStartDay) {
                     Button("Current Cycle") {
                         payStore.jumpToCurrentPeriod()
                     }
@@ -150,7 +164,25 @@ struct PayPeriodTabView: View {
                 }
             }
 
-            StatusPill(text: "Cycle: 28th → 27th • Target \(Int(payStore.targetPercentage))%", color: .accentColor)
+            Menu {
+                ForEach(PayPeriodCyclePreset.all) { preset in
+                    Button {
+                        payStore.setCycleStartDay(preset.startDay)
+                        store.publishWidgetSnapshot(payPeriodEvaluation: payStore.evaluation)
+                    } label: {
+                        if payStore.cycleStartDay == preset.startDay {
+                            Label("\(preset.title) (\(preset.subtitle))", systemImage: "checkmark")
+                        } else {
+                            Text("\(preset.title) (\(preset.subtitle))")
+                        }
+                    }
+                }
+            } label: {
+                StatusPill(text: "Cycle: \(payStore.selectedPeriod.cycleRangeDisplay) • Target \(Int(payStore.targetPercentage))%", color: .accentColor)
+            }
+            .menuStyle(.borderlessButton)
+            .fixedSize()
+            .help("Quick-switch Pay Period cycle range (full day 1–28 selector in Settings)")
 
             Spacer()
 

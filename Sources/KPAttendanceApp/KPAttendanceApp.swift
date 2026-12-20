@@ -185,6 +185,7 @@ struct KPAttendanceApp: App {
         Settings {
             SettingsView(
                 store: store,
+                payStore: payStore,
                 widgetController: widgetController,
                 embeddedInDashboard: false
             )

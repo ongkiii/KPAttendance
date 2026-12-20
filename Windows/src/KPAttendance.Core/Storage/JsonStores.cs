@@ -219,6 +219,7 @@ public sealed class PayPeriodConfigData
     public Dictionary<string, bool> ThirdSatOverrides { get; set; } = new();
     public HashSet<string> HalfDayDates { get; set; } = new();
     public double TargetPercentage { get; set; } = 85.0;
+    public int CycleStartDay { get; set; } = PayPeriodIdentifier.DefaultCycleStartDay;
 }
 
 public sealed class AppDataStore
@@ -303,6 +304,7 @@ public sealed class AppDataStore
                 cfg.Holidays = [.. merged.Values];
                 SortHolidays(cfg.Holidays);
                 if (cfg.TargetPercentage is < 50 or > 100) cfg.TargetPercentage = 85.0;
+                if (cfg.CycleStartDay is < 1 or > 28) cfg.CycleStartDay = PayPeriodIdentifier.DefaultCycleStartDay;
                 return cfg;
             }
             catch

@@ -168,6 +168,18 @@ class AppPreferencesStore(context: Context) {
         prefs.edit().putFloat(KEY_TARGET_PCT, pct.toFloat()).apply()
     }
 
+    fun loadPayPeriodCycleStartDay(): Int {
+        val day = prefs.getInt(KEY_CYCLE_START_DAY, com.angkit.kpattendance.core.payperiod.PayPeriodIdentifier.DEFAULT_CYCLE_START_DAY)
+        return com.angkit.kpattendance.core.payperiod.PayPeriodIdentifier.sanitizeStartDay(day)
+    }
+
+    fun savePayPeriodCycleStartDay(day: Int) {
+        prefs.edit().putInt(
+            KEY_CYCLE_START_DAY,
+            com.angkit.kpattendance.core.payperiod.PayPeriodIdentifier.sanitizeStartDay(day)
+        ).apply()
+    }
+
     companion object {
         private const val PREFS_NAME = "kp_app_settings"
         private const val KEY_WEEKDAY_SEC = "kp.policy.weekdayTargetSeconds"
@@ -189,6 +201,7 @@ class AppPreferencesStore(context: Context) {
         private const val KEY_THIRD_SAT_OVERRIDES = "kp.payperiod.thirdSatOverrides.v1"
         private const val KEY_HALF_DAY_DATES = "kp.payperiod.halfDayDates.v1"
         private const val KEY_TARGET_PCT = "kp.payperiod.targetPct.v1"
+        private const val KEY_CYCLE_START_DAY = "kp.payperiod.cycleStartDay.v1"
     }
 }
 

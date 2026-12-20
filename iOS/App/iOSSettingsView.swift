@@ -4,6 +4,7 @@ import KPAttendanceCore
 
 struct iOSSettingsView: View {
     @Bindable var store: AttendanceStore
+    @Bindable var payStore: PayPeriodStore
     @State private var weekdayMin = 420
     @State private var satMin = 240
     @State private var halfDayMin = 240
@@ -82,6 +83,46 @@ struct iOSSettingsView: View {
                     .environment(\.timeZone, .ist)
 
                     Text("Adjust base timings for your campus. NCR Winter Timings adds +1 hr on top of these times.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+
+                Section("Pay Period Cycle Range (85% Target)") {
+                    Picker(
+                        "Cycle Preset",
+                        selection: Binding(
+                            get: { payStore.cycleStartDay },
+                            set: { newDay in
+                                payStore.setCycleStartDay(newDay)
+                                store.publishWidgetSnapshot(payPeriodEvaluation: payStore.evaluation)
+                            }
+                        )
+                    ) {
+                        ForEach(PayPeriodCyclePreset.all) { preset in
+                            Text("\(preset.title) • \(preset.subtitle)").tag(preset.startDay)
+                        }
+                        if !PayPeriodCyclePreset.all.contains(where: { $0.startDay == payStore.cycleStartDay }) {
+                            Text("Custom: \(PayPeriodIdentifier.cycleRangeDisplay(forStartDay: payStore.cycleStartDay))")
+                                .tag(payStore.cycleStartDay)
+                        }
+                    }
+
+                    Picker(
+                        "Custom Start Day",
+                        selection: Binding(
+                            get: { payStore.cycleStartDay },
+                            set: { newDay in
+                                payStore.setCycleStartDay(newDay)
+                                store.publishWidgetSnapshot(payPeriodEvaluation: payStore.evaluation)
+                            }
+                        )
+                    ) {
+                        ForEach(1...28, id: \.self) { day in
+                            Text(PayPeriodIdentifier.cycleRangeDisplay(forStartDay: day)).tag(day)
+                        }
+                    }
+
+                    Text("Active cycle: \(payStore.selectedPeriod.cycleRangeDisplay) (\(payStore.selectedPeriod.displayTitle)). Use 28th → 27th for Christ NCR or 21st → 20th for Bangalore (BGR).")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }

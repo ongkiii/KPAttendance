@@ -4,6 +4,7 @@ using System.Windows.Controls;
 using System.Windows.Input;
 using KPAttendance.Core.Models;
 using KPAttendance.Core.Network;
+using KPAttendance.Core.PayPeriod;
 using KPAttendance.Windows.ViewModels;
 
 namespace KPAttendance.Windows.Views;
@@ -12,6 +13,7 @@ public partial class SettingsView : UserControl
 {
     public sealed record TrayOption(TrayDisplayMode Mode, string Label);
     public sealed record RefreshOption(int Minutes, string Label);
+    public sealed record PayCycleOption(int Day, string Label);
 
     public SettingsView()
     {
@@ -32,6 +34,21 @@ public partial class SettingsView : UserControl
             new(30, "Every 30 minutes"),
             new(0, "Manual only")
         };
+
+        PayCycleCombo.ItemsSource = Enumerable.Range(1, 28)
+            .Select(day =>
+            {
+                string range = PayPeriodIdentifier.FormatCycleRange(day);
+                string tag = day switch
+                {
+                    28 => " • Default (Christ NCR)",
+                    21 => " • Bangalore (BGR)",
+                    1 => " • Calendar Month",
+                    _ => string.Empty
+                };
+                return new PayCycleOption(day, $"{range}{tag}");
+            })
+            .ToArray();
     }
 
     private void OnWeekdayMinus(object sender, RoutedEventArgs e)
@@ -105,6 +122,21 @@ public partial class SettingsView : UserControl
     private void OnResetPolicyClick(object sender, RoutedEventArgs e)
     {
         if (DataContext is MainViewModel vm) vm.ResetPolicyDefaults();
+    }
+
+    private void OnCyclePreset28Click(object sender, RoutedEventArgs e)
+    {
+        if (DataContext is MainViewModel vm) vm.SetPayCycleStartDay(28);
+    }
+
+    private void OnCyclePreset21Click(object sender, RoutedEventArgs e)
+    {
+        if (DataContext is MainViewModel vm) vm.SetPayCycleStartDay(21);
+    }
+
+    private void OnCyclePreset1Click(object sender, RoutedEventArgs e)
+    {
+        if (DataContext is MainViewModel vm) vm.SetPayCycleStartDay(1);
     }
 
     private void OnResetWidgetPosClick(object sender, RoutedEventArgs e)

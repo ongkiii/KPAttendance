@@ -130,6 +130,7 @@ struct DashboardView: View {
             ScrollView {
                 SettingsView(
                     store: store,
+                    payStore: payStore,
                     widgetController: widgetController,
                     embeddedInDashboard: true
                 )

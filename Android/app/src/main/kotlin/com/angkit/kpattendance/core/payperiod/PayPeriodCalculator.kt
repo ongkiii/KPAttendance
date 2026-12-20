@@ -11,13 +11,32 @@ import java.time.format.DateTimeFormatter
 import java.util.Locale
 import kotlin.math.floor
 
+data class PayPeriodCyclePreset(
+    val startDay: Int,
+    val title: String,
+    val subtitle: String
+)
+
+object PayPeriodCyclePresets {
+    val all: List<PayPeriodCyclePreset> = listOf(
+        PayPeriodCyclePreset(startDay = 28, title = "28th → 27th", subtitle = "Default (Christ NCR)"),
+        PayPeriodCyclePreset(startDay = 21, title = "21st → 20th", subtitle = "Bangalore (BGR)"),
+        PayPeriodCyclePreset(startDay = 1, title = "1st → Month End", subtitle = "Calendar Month")
+    )
+}
+
 @Serializable
 data class PayPeriodIdentifier(
     val endYear: Int,
-    val endMonth: Int // 1..12
+    val endMonth: Int, // 1..12
+    val cycleStartDay: Int = DEFAULT_CYCLE_START_DAY
 ) {
+    val sanitizedStartDay: Int
+        get() = sanitizeStartDay(cycleStartDay)
+
     val startYearMonth: Pair<Int, Int>
         get() {
+            if (sanitizedStartDay == 1) return endYear to endMonth
             val prev = YearMonth.of(endYear, endMonth).minusMonths(1)
             return prev.year to prev.monthValue
         }
@@ -25,11 +44,15 @@ data class PayPeriodIdentifier(
     val startLocalDate: LocalDate
         get() {
             val (sy, sm) = startYearMonth
-            return LocalDate.of(sy, sm, 28)
+            return LocalDate.of(sy, sm, sanitizedStartDay)
         }
 
     val endLocalDate: LocalDate
-        get() = LocalDate.of(endYear, endMonth, 27)
+        get() = if (sanitizedStartDay == 1) {
+            YearMonth.of(endYear, endMonth).atEndOfMonth()
+        } else {
+            LocalDate.of(endYear, endMonth, sanitizedStartDay - 1)
+        }
 
     val startMillis: Long
         get() = IstTime.startOfDayMillis(startLocalDate)
@@ -39,7 +62,11 @@ data class PayPeriodIdentifier(
 
     fun stepped(deltaMonths: Int): PayPeriodIdentifier {
         val moved = YearMonth.of(endYear, endMonth).plusMonths(deltaMonths.toLong())
-        return PayPeriodIdentifier(endYear = moved.year, endMonth = moved.monthValue)
+        return PayPeriodIdentifier(
+            endYear = moved.year,
+            endMonth = moved.monthValue,
+            cycleStartDay = sanitizedStartDay
+        )
     }
 
     val displayTitle: String
@@ -49,14 +76,50 @@ data class PayPeriodIdentifier(
             return "${sFmt.format(startLocalDate)} – ${eFmt.format(endLocalDate)}"
         }
 
+    val cycleRangeDisplay: String
+        get() = cycleRangeDisplay(sanitizedStartDay)
+
     companion object {
-        fun current(nowMillis: Long = IstTime.nowMillis()): PayPeriodIdentifier {
+        const val DEFAULT_CYCLE_START_DAY = 28
+
+        fun sanitizeStartDay(day: Int): Int = day.coerceIn(1, 28)
+
+        fun ordinalDay(day: Int): String {
+            val mod100 = day % 100
+            if (mod100 in 11..13) return "${day}th"
+            return when (day % 10) {
+                1 -> "${day}st"
+                2 -> "${day}nd"
+                3 -> "${day}rd"
+                else -> "${day}th"
+            }
+        }
+
+        fun cycleRangeDisplay(startDay: Int): String {
+            val safeDay = sanitizeStartDay(startDay)
+            if (safeDay == 1) return "1st → Month End"
+            return "${ordinalDay(safeDay)} → ${ordinalDay(safeDay - 1)}"
+        }
+
+        fun current(
+            nowMillis: Long = IstTime.nowMillis(),
+            cycleStartDay: Int = DEFAULT_CYCLE_START_DAY
+        ): PayPeriodIdentifier {
+            val safeDay = sanitizeStartDay(cycleStartDay)
             val ld = IstTime.localDate(nowMillis)
-            return if (ld.dayOfMonth >= 28) {
+            return if (safeDay > 1 && ld.dayOfMonth >= safeDay) {
                 val next = YearMonth.of(ld.year, ld.monthValue).plusMonths(1)
-                PayPeriodIdentifier(endYear = next.year, endMonth = next.monthValue)
+                PayPeriodIdentifier(
+                    endYear = next.year,
+                    endMonth = next.monthValue,
+                    cycleStartDay = safeDay
+                )
             } else {
-                PayPeriodIdentifier(endYear = ld.year, endMonth = ld.monthValue)
+                PayPeriodIdentifier(
+                    endYear = ld.year,
+                    endMonth = ld.monthValue,
+                    cycleStartDay = safeDay
+                )
             }
         }
     }

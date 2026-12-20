@@ -4,24 +4,49 @@ using KPAttendance.Core.Models;
 
 namespace KPAttendance.Core.PayPeriod;
 
-public readonly record struct PayPeriodIdentifier(int EndYear, int EndMonth)
+public sealed record PayPeriodCyclePreset(int StartDay, string Title, string Subtitle);
+
+public static class PayPeriodCyclePresets
 {
-    public static PayPeriodIdentifier Current(DateTimeOffset? date = null)
+    public static IReadOnlyList<PayPeriodCyclePreset> All { get; } =
+    [
+        new PayPeriodCyclePreset(28, "28th → 27th", "Default (Christ NCR)"),
+        new PayPeriodCyclePreset(21, "21st → 20th", "Bangalore (BGR)"),
+        new PayPeriodCyclePreset(1, "1st → Month End", "Calendar Month")
+    ];
+}
+
+public readonly record struct PayPeriodIdentifier(
+    int EndYear,
+    int EndMonth,
+    int CycleStartDay = PayPeriodIdentifier.DefaultCycleStartDay)
+{
+    public const int DefaultCycleStartDay = 28;
+
+    public static int SanitizeStartDay(int day) => Math.Clamp(day, 1, 28);
+
+    public int SanitizedStartDay => CycleStartDay <= 0 ? DefaultCycleStartDay : Math.Clamp(CycleStartDay, 1, 28);
+
+    public static PayPeriodIdentifier Current(
+        DateTimeOffset? date = null,
+        int cycleStartDay = DefaultCycleStartDay)
     {
+        var safeDay = SanitizeStartDay(cycleStartDay);
         var ist = IstTime.ToIst(date ?? IstTime.Now);
-        if (ist.Day >= 28)
+        if (safeDay > 1 && ist.Day >= safeDay)
         {
             var next = new DateTime(ist.Year, ist.Month, 1).AddMonths(1);
-            return new PayPeriodIdentifier(next.Year, next.Month);
+            return new PayPeriodIdentifier(next.Year, next.Month, safeDay);
         }
 
-        return new PayPeriodIdentifier(ist.Year, ist.Month);
+        return new PayPeriodIdentifier(ist.Year, ist.Month, safeDay);
     }
 
     public (int Year, int Month) StartYearMonth
     {
         get
         {
+            if (SanitizedStartDay == 1) return (EndYear, EndMonth);
             var prev = new DateTime(EndYear, EndMonth, 1).AddMonths(-1);
             return (prev.Year, prev.Month);
         }
@@ -32,16 +57,26 @@ public readonly record struct PayPeriodIdentifier(int EndYear, int EndMonth)
         get
         {
             var (sy, sm) = StartYearMonth;
-            return IstTime.MakeIst(sy, sm, 28);
+            return IstTime.MakeIst(sy, sm, SanitizedStartDay);
         }
     }
 
-    public DateTimeOffset EndDate => IstTime.MakeIst(EndYear, EndMonth, 27);
+    public DateTimeOffset EndDate
+    {
+        get
+        {
+            var safeDay = SanitizedStartDay;
+            var endDay = safeDay == 1
+                ? DateTime.DaysInMonth(EndYear, EndMonth)
+                : safeDay - 1;
+            return IstTime.MakeIst(EndYear, EndMonth, endDay);
+        }
+    }
 
     public PayPeriodIdentifier Stepped(int deltaMonths)
     {
         var moved = new DateTime(EndYear, EndMonth, 1).AddMonths(deltaMonths);
-        return new PayPeriodIdentifier(moved.Year, moved.Month);
+        return new PayPeriodIdentifier(moved.Year, moved.Month, SanitizedStartDay);
     }
 
     public string DisplayTitle
@@ -52,6 +87,29 @@ public readonly record struct PayPeriodIdentifier(int EndYear, int EndMonth)
             var endStr = EndDate.ToString("d MMM yyyy", CultureInfo.InvariantCulture);
             return $"{startStr} – {endStr}";
         }
+    }
+
+    public string CycleRangeDisplay => FormatCycleRange(SanitizedStartDay);
+
+    public static string FormatCycleRange(int startDay)
+    {
+        var safeDay = SanitizeStartDay(startDay);
+        return safeDay == 1
+            ? "1st → Month End"
+            : $"{OrdinalDay(safeDay)} → {OrdinalDay(safeDay - 1)}";
+    }
+
+    public static string OrdinalDay(int day)
+    {
+        var mod100 = day % 100;
+        if (mod100 is >= 11 and <= 13) return $"{day}th";
+        return (day % 10) switch
+        {
+            1 => $"{day}st",
+            2 => $"{day}nd",
+            3 => $"{day}rd",
+            _ => $"{day}th"
+        };
     }
 }
 

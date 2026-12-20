@@ -103,6 +103,47 @@
                 </StackPanel>
             </Border>
 
+            <!-- Pay Period Cycle Range -->
+            <Border Style="{StaticResource SurfaceCardBorder}" Margin="0,0,0,16">
+                <StackPanel>
+                    <TextBlock Text="Pay Period Cycle Range (85% Target)" FontSize="16" FontWeight="Bold" Margin="0,0,0,10" />
+
+                    <TextBlock Text="Quick Campus Presets" FontSize="13.5" FontWeight="SemiBold" Margin="0,0,0,8" />
+                    <WrapPanel Margin="0,0,0,10">
+                        <Button Content="28th → 27th (Christ NCR)"
+                                Style="{StaticResource SecondaryButtonStyle}"
+                                Padding="12,6"
+                                Margin="0,0,8,6"
+                                Click="OnCyclePreset28Click" />
+                        <Button Content="21st → 20th (Bangalore / BGR)"
+                                Style="{StaticResource SecondaryButtonStyle}"
+                                Padding="12,6"
+                                Margin="0,0,8,6"
+                                Click="OnCyclePreset21Click" />
+                        <Button Content="1st → Month End"
+                                Style="{StaticResource SecondaryButtonStyle}"
+                                Padding="12,6"
+                                Margin="0,0,8,6"
+                                Click="OnCyclePreset1Click" />
+                    </WrapPanel>
+
+                    <DockPanel Margin="0,0,0,8">
+                        <ComboBox x:Name="PayCycleCombo"
+                                  DockPanel.Dock="Right"
+                                  Width="260"
+                                  DisplayMemberPath="Label"
+                                  SelectedValuePath="Day"
+                                  SelectedValue="{Binding PayCycleStartDay}" />
+                        <TextBlock Text="Cycle Start Day (Custom 1–28)" FontSize="13.5" VerticalAlignment="Center" />
+                    </DockPanel>
+
+                    <TextBlock Text="{Binding PayCycleSettingsSummary}"
+                               Foreground="#5B6475"
+                               FontSize="11.5"
+                               TextWrapping="Wrap" />
+                </StackPanel>
+            </Border>
+
             <!-- System Tray & Sync -->
             <Border Style="{StaticResource SurfaceCardBorder}" Margin="0,0,0,16">
                 <StackPanel>

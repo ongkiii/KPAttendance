@@ -95,7 +95,7 @@ class AttendanceSyncWorker(
         }
 
         if (currentSnap != null) {
-            val period = PayPeriodIdentifier.current(nowMillis)
+            val period = PayPeriodIdentifier.current(nowMillis, prefs.loadPayPeriodCycleStartDay())
             val (sy, sm) = period.startYearMonth
             val recordsByDate = LinkedHashMap<String, com.angkit.kpattendance.core.model.AttendanceDay>()
             cache.load(sy, sm)?.days?.forEach { recordsByDate[it.dateString] = it }

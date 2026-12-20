@@ -82,6 +82,7 @@ data class AttendanceUiState(
     val thirdSatOverrides: Map<String, Boolean> = emptyMap(),
     val halfDayDates: Set<String> = emptySet(),
     val payPeriodTargetPct: Double = 85.0,
+    val payPeriodCycleStartDay: Int = PayPeriodIdentifier.DEFAULT_CYCLE_START_DAY,
     val payPeriodEvaluation: PayPeriodEvaluation = PayPeriodCalculator.evaluate(
         period = PayPeriodIdentifier.current(),
         recordsByDate = emptyMap(),
@@ -199,7 +200,8 @@ class AttendanceViewModel(application: Application) : AndroidViewModel(applicati
         val thirdSat = prefsStore.loadThirdSatOverrides()
         val halfDays = prefsStore.loadHalfDayDates()
         val targetPct = prefsStore.loadPayPeriodTargetPct()
-        val period = PayPeriodIdentifier.current(nowMs)
+        val cycleStartDay = prefsStore.loadPayPeriodCycleStartDay()
+        val period = PayPeriodIdentifier.current(nowMs, cycleStartDay)
 
         val cachedCurrent = cache.load(ld.year, ld.monthValue)
         val periodRecords = loadCachedRecordsForPeriod(period, cachedCurrent)
@@ -240,6 +242,7 @@ class AttendanceViewModel(application: Application) : AndroidViewModel(applicati
             thirdSatOverrides = thirdSat,
             halfDayDates = halfDays,
             payPeriodTargetPct = targetPct,
+            payPeriodCycleStartDay = cycleStartDay,
             payPeriodEvaluation = evaluation,
             lastWidgetPushMillis = widgetStore.load()?.syncedAtMillis
         )
@@ -865,6 +868,60 @@ class AttendanceViewModel(application: Application) : AndroidViewModel(applicati
                 )
             )
         }
+    }
+
+    fun jumpToCurrentPayPeriod() {
+        val stNow = _uiState.value
+        val nextPeriod = PayPeriodIdentifier.current(stNow.nowMillis, stNow.payPeriodCycleStartDay)
+        val merged = loadCachedRecordsForPeriod(nextPeriod, stNow.currentMonthSnapshot) +
+            stNow.payPeriodRecordsByDate
+        _uiState.update { st ->
+            st.copy(
+                selectedPeriod = nextPeriod,
+                payPeriodRecordsByDate = merged,
+                payPeriodEvaluation = computePayPeriodEval(
+                    nextPeriod,
+                    merged,
+                    st.holidays,
+                    st.plannedOverrides,
+                    st.thirdSatOverrides,
+                    st.halfDayDates,
+                    st.dayModeOverrides,
+                    st.payPeriodTargetPct,
+                    st.nowMillis
+                )
+            )
+        }
+        syncWidgetsAndNotifications()
+    }
+
+    fun setPayPeriodCycleStartDay(day: Int) {
+        val safeDay = PayPeriodIdentifier.sanitizeStartDay(day)
+        val stBefore = _uiState.value
+        if (stBefore.payPeriodCycleStartDay == safeDay) return
+        prefsStore.savePayPeriodCycleStartDay(safeDay)
+        val nextPeriod = PayPeriodIdentifier.current(stBefore.nowMillis, safeDay)
+        val merged = loadCachedRecordsForPeriod(nextPeriod, stBefore.currentMonthSnapshot) +
+            stBefore.payPeriodRecordsByDate
+        _uiState.update { st ->
+            st.copy(
+                payPeriodCycleStartDay = safeDay,
+                selectedPeriod = nextPeriod,
+                payPeriodRecordsByDate = merged,
+                payPeriodEvaluation = computePayPeriodEval(
+                    nextPeriod,
+                    merged,
+                    st.holidays,
+                    st.plannedOverrides,
+                    st.thirdSatOverrides,
+                    st.halfDayDates,
+                    st.dayModeOverrides,
+                    st.payPeriodTargetPct,
+                    st.nowMillis
+                )
+            )
+        }
+        syncWidgetsAndNotifications()
     }
 
     fun hasCachedBothPeriodMonths(): Boolean {

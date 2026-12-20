@@ -1,5 +1,6 @@
 package com.angkit.kpattendance.ui.screens
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -17,6 +18,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.CalendarMonth
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.ChevronLeft
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Delete
@@ -64,9 +66,11 @@ import androidx.compose.ui.unit.dp
 import com.angkit.kpattendance.core.model.AttendanceStatus
 import com.angkit.kpattendance.core.payperiod.HolidayCatalog
 import com.angkit.kpattendance.core.payperiod.HolidayKind
+import com.angkit.kpattendance.core.payperiod.PayPeriodCyclePresets
 import com.angkit.kpattendance.core.payperiod.PayPeriodDayClassification
 import com.angkit.kpattendance.core.payperiod.PayPeriodDaySummary
 import com.angkit.kpattendance.core.payperiod.PayPeriodEvaluation
+import com.angkit.kpattendance.core.payperiod.PayPeriodIdentifier
 import com.angkit.kpattendance.core.payperiod.PlannedDayOverride
 import com.angkit.kpattendance.core.util.IstTime
 import com.angkit.kpattendance.core.util.TimeFormatting
@@ -92,6 +96,8 @@ fun PayPeriodScreen(
     state: AttendanceUiState,
     hasCachedBothPeriodMonths: Boolean,
     onStepPeriod: (Int) -> Unit,
+    onJumpToCurrentPeriod: () -> Unit = {},
+    onSetCycleStartDay: (Int) -> Unit = {},
     onSyncPeriod: () -> Unit,
     onSetPlannedOverride: (String, PlannedDayOverride) -> Unit,
     onClearPlannedLeaves: () -> Unit,
@@ -106,6 +112,7 @@ fun PayPeriodScreen(
     var simFullLeaves by remember { mutableIntStateOf(0) }
     var simHalfLeaves by remember { mutableIntStateOf(0) }
     var showHolidaysSheet by remember { mutableStateOf(false) }
+    var showCycleMenu by remember { mutableStateOf(false) }
 
     LaunchedEffect(state.selectedPeriod) {
         if (!hasCachedBothPeriodMonths) {
@@ -201,11 +208,42 @@ fun PayPeriodScreen(
                                     fontFamily = FontFamily.Monospace
                                 )
                             )
-                            Text(
-                                text = "28th → 27th • Min ${fmt(state.payPeriodTargetPct)}%",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
+                            Box {
+                                Text(
+                                    text = "${state.selectedPeriod.cycleRangeDisplay} • Min ${fmt(state.payPeriodTargetPct)}% ▾",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = KpBlue,
+                                    modifier = Modifier.clickable { showCycleMenu = true }
+                                )
+                                DropdownMenu(
+                                    expanded = showCycleMenu,
+                                    onDismissRequest = { showCycleMenu = false }
+                                ) {
+                                    for (preset in PayPeriodCyclePresets.all) {
+                                        DropdownMenuItem(
+                                            text = { Text("${preset.title} (${preset.subtitle})") },
+                                            trailingIcon = {
+                                                if (state.payPeriodCycleStartDay == preset.startDay) {
+                                                    Icon(Icons.Default.Check, contentDescription = null, tint = KpBlue)
+                                                }
+                                            },
+                                            onClick = {
+                                                showCycleMenu = false
+                                                onSetCycleStartDay(preset.startDay)
+                                            }
+                                        )
+                                    }
+                                    if (state.selectedPeriod != PayPeriodIdentifier.current(state.nowMillis, state.payPeriodCycleStartDay)) {
+                                        DropdownMenuItem(
+                                            text = { Text("Jump to Current Cycle") },
+                                            onClick = {
+                                                showCycleMenu = false
+                                                onJumpToCurrentPeriod()
+                                            }
+                                        )
+                                    }
+                                }
+                            }
                         }
                         FilledTonalIconButton(onClick = { onStepPeriod(1) }) {
                             Icon(Icons.Default.ChevronRight, contentDescription = "Next Period")
@@ -236,7 +274,7 @@ fun PayPeriodScreen(
 
             item {
                 Text(
-                    text = "Period Days (28th → 27th)",
+                    text = "Period Days (${state.selectedPeriod.cycleRangeDisplay})",
                     style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                     modifier = Modifier.padding(top = 4.dp)
                 )

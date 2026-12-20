@@ -702,4 +702,47 @@ class KPAttendanceCoreTests {
         assertEquals(AttendanceStatus.InProgress, stillOpen.days[0].status)
         assertEquals(null, stillOpen.days[0].outMillis)
     }
+
+    @Test
+    fun configurablePayPeriodCycleRangeSupportsBgrAndCalendarMonth() {
+        assertEquals(28, PayPeriodIdentifier.DEFAULT_CYCLE_START_DAY)
+        assertEquals("28th → 27th", PayPeriodIdentifier(2026, 12).cycleRangeDisplay)
+
+        // Bangalore (BGR) 21st -> 20th cycle
+        val dec20 = makeIstMillis(2026, 12, 20, 18, 0, 0)
+        val bgrDec = PayPeriodIdentifier.current(dec20, cycleStartDay = 21)
+        assertEquals(PayPeriodIdentifier(2026, 12, 21), bgrDec)
+        assertEquals(2026 to 11, bgrDec.startYearMonth)
+        assertEquals("21 Nov – 20 Dec 2026", bgrDec.displayTitle)
+        assertEquals("21st → 20th", bgrDec.cycleRangeDisplay)
+
+        val dec21 = makeIstMillis(2026, 12, 21, 9, 0, 0)
+        val bgrJan = PayPeriodIdentifier.current(dec21, cycleStartDay = 21)
+        assertEquals(PayPeriodIdentifier(2027, 1, 21), bgrJan)
+        assertEquals(2026 to 12, bgrJan.startYearMonth)
+        assertEquals(bgrDec, bgrJan.stepped(-1))
+
+        val eval = PayPeriodCalculator.evaluate(
+            period = bgrDec,
+            recordsByDate = emptyMap(),
+            holidaysByDate = emptyMap(),
+            overridesByDate = emptyMap(),
+            referenceNowMillis = dec20
+        )
+        assertEquals(30, eval.days.size)
+        assertEquals("21-11-2026", eval.days.first().dateString)
+        assertEquals("20-12-2026", eval.days.last().dateString)
+
+        // Calendar month (1st -> Month End)
+        val febNonLeap = PayPeriodIdentifier(2026, 2, cycleStartDay = 1)
+        assertEquals(2026 to 2, febNonLeap.startYearMonth)
+        assertEquals(28, febNonLeap.endLocalDate.dayOfMonth)
+        assertEquals("1st → Month End", febNonLeap.cycleRangeDisplay)
+
+        val febLeap = PayPeriodIdentifier(2024, 2, cycleStartDay = 1)
+        assertEquals(29, febLeap.endLocalDate.dayOfMonth)
+
+        assertEquals(1, PayPeriodIdentifier.sanitizeStartDay(0))
+        assertEquals(28, PayPeriodIdentifier.sanitizeStartDay(31))
+    }
 }

@@ -1,33 +1,86 @@
 import Foundation
 
-public struct PayPeriodIdentifier: Equatable, Hashable, Codable, Sendable {
-    /// Closing year and month (the 27th belongs to this month/year).
-    /// Example: (2026, 12) represents 28 Nov 2026 -> 27 Dec 2026.
-    public let endYear: Int
-    public let endMonth: Int
+public struct PayPeriodCyclePreset: Identifiable, Equatable, Hashable, Sendable {
+    public let startDay: Int
+    public let title: String
+    public let subtitle: String
 
-    public init(endYear: Int, endMonth: Int) {
-        self.endYear = endYear
-        self.endMonth = endMonth
+    public var id: Int { startDay }
+
+    public init(startDay: Int, title: String, subtitle: String) {
+        self.startDay = startDay
+        self.title = title
+        self.subtitle = subtitle
     }
 
-    public static func current(at date: Date = Date(), calendar: Calendar = .ist) -> PayPeriodIdentifier {
+    public static let all: [PayPeriodCyclePreset] = [
+        PayPeriodCyclePreset(startDay: 28, title: "28th → 27th", subtitle: "Default (Christ NCR)"),
+        PayPeriodCyclePreset(startDay: 21, title: "21st → 20th", subtitle: "Bangalore (BGR)"),
+        PayPeriodCyclePreset(startDay: 1, title: "1st → Month End", subtitle: "Calendar Month")
+    ]
+}
+
+public struct PayPeriodIdentifier: Equatable, Hashable, Codable, Sendable {
+    public static let defaultCycleStartDay = 28
+
+    /// Closing year and month (e.g., (2026, 12, cycleStartDay: 28) is 28 Nov -> 27 Dec 2026;
+    /// (2026, 12, cycleStartDay: 21) is 21 Nov -> 20 Dec 2026;
+    /// (2026, 12, cycleStartDay: 1) is 1 Dec -> 31 Dec 2026).
+    public let endYear: Int
+    public let endMonth: Int
+    public let cycleStartDay: Int
+
+    public static func sanitizeStartDay(_ day: Int) -> Int {
+        min(max(day, 1), 28)
+    }
+
+    public init(endYear: Int, endMonth: Int, cycleStartDay: Int = PayPeriodIdentifier.defaultCycleStartDay) {
+        self.endYear = endYear
+        self.endMonth = endMonth
+        self.cycleStartDay = Self.sanitizeStartDay(cycleStartDay)
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case endYear
+        case endMonth
+        case cycleStartDay
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.endYear = try container.decode(Int.self, forKey: .endYear)
+        self.endMonth = try container.decode(Int.self, forKey: .endMonth)
+        let decodedStartDay = try container.decodeIfPresent(Int.self, forKey: .cycleStartDay) ?? Self.defaultCycleStartDay
+        self.cycleStartDay = Self.sanitizeStartDay(decodedStartDay)
+    }
+
+    public static func current(
+        at date: Date = Date(),
+        cycleStartDay: Int = PayPeriodIdentifier.defaultCycleStartDay,
+        calendar: Calendar = .ist
+    ) -> PayPeriodIdentifier {
+        let safeDay = sanitizeStartDay(cycleStartDay)
         let day = calendar.component(.day, from: date)
         let year = calendar.component(.year, from: date)
         let month = calendar.component(.month, from: date)
-        if day >= 28 {
+        if safeDay > 1 && day >= safeDay {
             let comps = DateComponents(year: year, month: month, day: 1)
             let base = calendar.date(from: comps) ?? date
             let next = calendar.date(byAdding: .month, value: 1, to: base) ?? date
             return PayPeriodIdentifier(
                 endYear: calendar.component(.year, from: next),
-                endMonth: calendar.component(.month, from: next)
+                endMonth: calendar.component(.month, from: next),
+                cycleStartDay: safeDay
             )
         }
-        return PayPeriodIdentifier(endYear: year, endMonth: month)
+        return PayPeriodIdentifier(endYear: year, endMonth: month, cycleStartDay: safeDay)
     }
 
     public var startYearMonth: (year: Int, month: Int) {
+        let safeDay = Self.sanitizeStartDay(cycleStartDay)
+        if safeDay == 1 {
+            return (endYear, endMonth)
+        }
         let cal = Calendar.ist
         let endFirst = cal.date(from: DateComponents(year: endYear, month: endMonth, day: 1))!
         let prev = cal.date(byAdding: .month, value: -1, to: endFirst)!
@@ -37,12 +90,18 @@ public struct PayPeriodIdentifier: Equatable, Hashable, Codable, Sendable {
     public var startDate: Date {
         let cal = Calendar.ist
         let (sy, sm) = startYearMonth
-        return cal.date(from: DateComponents(year: sy, month: sm, day: 28))!
+        return cal.date(from: DateComponents(year: sy, month: sm, day: Self.sanitizeStartDay(cycleStartDay)))!
     }
 
     public var endDate: Date {
         let cal = Calendar.ist
-        return cal.date(from: DateComponents(year: endYear, month: endMonth, day: 27))!
+        let safeDay = Self.sanitizeStartDay(cycleStartDay)
+        if safeDay == 1 {
+            let monthStart = cal.date(from: DateComponents(year: endYear, month: endMonth, day: 1))!
+            let daysInMonth = cal.range(of: .day, in: .month, for: monthStart)?.count ?? 28
+            return cal.date(from: DateComponents(year: endYear, month: endMonth, day: daysInMonth))!
+        }
+        return cal.date(from: DateComponents(year: endYear, month: endMonth, day: safeDay - 1))!
     }
 
     public func stepped(by deltaMonths: Int) -> PayPeriodIdentifier {
@@ -51,7 +110,8 @@ public struct PayPeriodIdentifier: Equatable, Hashable, Codable, Sendable {
         let moved = cal.date(byAdding: .month, value: deltaMonths, to: base)!
         return PayPeriodIdentifier(
             endYear: cal.component(.year, from: moved),
-            endMonth: cal.component(.month, from: moved)
+            endMonth: cal.component(.month, from: moved),
+            cycleStartDay: cycleStartDay
         )
     }
 
@@ -64,6 +124,31 @@ public struct PayPeriodIdentifier: Equatable, Hashable, Codable, Sendable {
         fmt.dateFormat = "d MMM yyyy"
         let endStr = fmt.string(from: endDate)
         return "\(startStr) – \(endStr)"
+    }
+
+    public var cycleRangeDisplay: String {
+        Self.cycleRangeDisplay(forStartDay: cycleStartDay)
+    }
+
+    public static func cycleRangeDisplay(forStartDay startDay: Int) -> String {
+        let safeDay = sanitizeStartDay(startDay)
+        if safeDay == 1 {
+            return "1st → Month End"
+        }
+        return "\(ordinalDay(safeDay)) → \(ordinalDay(safeDay - 1))"
+    }
+
+    public static func ordinalDay(_ day: Int) -> String {
+        let mod100 = day % 100
+        if (11...13).contains(mod100) {
+            return "\(day)th"
+        }
+        switch day % 10 {
+        case 1: return "\(day)st"
+        case 2: return "\(day)nd"
+        case 3: return "\(day)rd"
+        default: return "\(day)th"
+        }
     }
 }
 

@@ -333,4 +333,51 @@ public sealed class PayPeriodAndEsproTests
         Assert.Equal(IstTime.MakeIst(2026, 12, 19, 16, 10, 0), satDay.TargetPunchOutDate(policy, DayScheduleMode.FullDay));
         Assert.Equal(-(40 * 60), satDay.DeltaSeconds(policy, DayScheduleMode.FullDay, checkTime));
     }
+
+    [Fact]
+    public void ConfigurableCycleRange_SupportsBangalore21To20_AndCalendarMonth()
+    {
+        Assert.Equal(28, PayPeriodIdentifier.DefaultCycleStartDay);
+        Assert.Equal("28th → 27th", new PayPeriodIdentifier(2026, 12).CycleRangeDisplay);
+
+        // Bangalore (BGR) 21st -> 20th cycle
+        var dec20 = IstTime.MakeIst(2026, 12, 20, 18, 0, 0);
+        var bgrDec = PayPeriodIdentifier.Current(dec20, cycleStartDay: 21);
+        Assert.Equal(new PayPeriodIdentifier(2026, 12, 21), bgrDec);
+        Assert.Equal((2026, 11), bgrDec.StartYearMonth);
+        Assert.Equal(IstTime.MakeIst(2026, 11, 21), bgrDec.StartDate);
+        Assert.Equal(IstTime.MakeIst(2026, 12, 20), bgrDec.EndDate);
+        Assert.Equal("21 Nov – 20 Dec 2026", bgrDec.DisplayTitle);
+        Assert.Equal("21st → 20th", bgrDec.CycleRangeDisplay);
+
+        var dec21 = IstTime.MakeIst(2026, 12, 21, 9, 0, 0);
+        var bgrJan = PayPeriodIdentifier.Current(dec21, cycleStartDay: 21);
+        Assert.Equal(new PayPeriodIdentifier(2027, 1, 21), bgrJan);
+        Assert.Equal((2026, 12), bgrJan.StartYearMonth);
+        Assert.Equal(bgrDec, bgrJan.Stepped(-1));
+
+        var eval = PayPeriodCalculator.Evaluate(
+            bgrDec,
+            new Dictionary<string, AttendanceDay>(),
+            new Dictionary<string, HolidayEntry>(),
+            new Dictionary<string, PlannedDayOverride>(),
+            referenceNow: dec20);
+        Assert.Equal(30, eval.Days.Count);
+        Assert.Equal("21-11-2026", eval.Days[0].DateString);
+        Assert.Equal("20-12-2026", eval.Days[^1].DateString);
+
+        // Calendar month (1st -> Month End)
+        var febNonLeap = new PayPeriodIdentifier(2026, 2, 1);
+        Assert.Equal((2026, 2), febNonLeap.StartYearMonth);
+        Assert.Equal(28, febNonLeap.EndDate.Day);
+        Assert.Equal("1st → Month End", febNonLeap.CycleRangeDisplay);
+
+        var febLeap = new PayPeriodIdentifier(2024, 2, 1);
+        Assert.Equal(29, febLeap.EndDate.Day);
+
+        // Clamp and legacy PayPeriodConfigData fallback
+        Assert.Equal(1, PayPeriodIdentifier.SanitizeStartDay(0));
+        Assert.Equal(28, PayPeriodIdentifier.SanitizeStartDay(31));
+        Assert.Equal(28, new PayPeriodConfigData().CycleStartDay);
+    }
 }

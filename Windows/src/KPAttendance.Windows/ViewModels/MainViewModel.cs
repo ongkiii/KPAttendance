@@ -140,7 +140,7 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
         var initialNow = IstTime.Now;
         _selectedYear = initialNow.Year;
         _selectedMonthIndex = initialNow.Month;
-        _selectedPeriod = PayPeriodIdentifier.Current(initialNow);
+        _selectedPeriod = PayPeriodIdentifier.Current(initialNow, _payConfig.CycleStartDay);
         _newHolidayDate = initialNow.Date;
         _payEvaluation = PayPeriodCalculator.Evaluate(
             _selectedPeriod,
@@ -1035,8 +1035,21 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
 
     // Pay Period properties
     public string PayPeriodTitle => _selectedPeriod.DisplayTitle;
-    public bool IsCurrentPayPeriod => _selectedPeriod == PayPeriodIdentifier.Current(_now);
-    public string PayCyclePillText => $"Cycle: 28th → 27th • Target {(int)_payConfig.TargetPercentage}%";
+    public bool IsCurrentPayPeriod => _selectedPeriod == PayPeriodIdentifier.Current(_now, PayCycleStartDay);
+    public string PayCyclePillText => $"Cycle: {_selectedPeriod.CycleRangeDisplay} • Target {(int)_payConfig.TargetPercentage}%";
+
+    public int PayCycleStartDay
+    {
+        get => PayPeriodIdentifier.SanitizeStartDay(_payConfig.CycleStartDay);
+        set => SetPayCycleStartDay(value);
+    }
+
+    public IReadOnlyList<int> PayCycleDayOptions { get; } = Enumerable.Range(1, 28).ToArray();
+    public string PayCycleRangeDisplay => PayPeriodIdentifier.FormatCycleRange(PayCycleStartDay);
+    public string PayCycleSettingsSummary => $"Active cycle: {PayCycleRangeDisplay} ({PayPeriodTitle}). Changes update Pay Period and Widgets immediately.";
+    public bool IsCycle28 => PayCycleStartDay == 28;
+    public bool IsCycle21 => PayCycleStartDay == 21;
+    public bool IsCycle1 => PayCycleStartDay == 1;
     public string PaySyncedText => _payLastSyncedAt is { } ts ? $"Synced {TimeFormatting.TimeOfDay12h(ts)}" : string.Empty;
     public bool IsPaySyncing { get => _isPaySyncing; private set => SetField(ref _isPaySyncing, value); }
     public string? PayErrorMessage
@@ -1700,9 +1713,26 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
 
     public void JumpToCurrentPayPeriod()
     {
-        _selectedPeriod = PayPeriodIdentifier.Current(_now);
+        _selectedPeriod = PayPeriodIdentifier.Current(_now, PayCycleStartDay);
         ClampNewHolidayDateToPeriod();
         AbsorbCachedPayPeriodMonths();
+    }
+
+    public void SetPayCycleStartDay(int day)
+    {
+        int safeDay = PayPeriodIdentifier.SanitizeStartDay(day);
+        if (_payConfig.CycleStartDay == safeDay) return;
+        _payConfig.CycleStartDay = safeDay;
+        _selectedPeriod = PayPeriodIdentifier.Current(_now, safeDay);
+        _dataStore.SavePayPeriodConfig(_payConfig);
+        ClampNewHolidayDateToPeriod();
+        AbsorbCachedPayPeriodMonths();
+        OnPropertyChanged(nameof(PayCycleStartDay));
+        OnPropertyChanged(nameof(PayCycleRangeDisplay));
+        OnPropertyChanged(nameof(PayCycleSettingsSummary));
+        OnPropertyChanged(nameof(IsCycle28));
+        OnPropertyChanged(nameof(IsCycle21));
+        OnPropertyChanged(nameof(IsCycle1));
     }
 
     private void ClampNewHolidayDateToPeriod()
@@ -2271,6 +2301,7 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
         OnPropertyChanged(nameof(PayPeriodTitle));
         OnPropertyChanged(nameof(IsCurrentPayPeriod));
         OnPropertyChanged(nameof(PayCyclePillText));
+        OnPropertyChanged(nameof(PayCycleSettingsSummary));
         OnPropertyChanged(nameof(ShowResetSim));
         OnPropertyChanged(nameof(PayRingProgress));
         OnPropertyChanged(nameof(PayRingBrush));
