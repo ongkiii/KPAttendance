@@ -83,6 +83,7 @@ data class AttendanceUiState(
     val halfDayDates: Set<String> = emptySet(),
     val payPeriodTargetPct: Double = 85.0,
     val payPeriodCycleStartDay: Int = PayPeriodIdentifier.DEFAULT_CYCLE_START_DAY,
+    val threeHalfDaysEqualOneFull: Boolean = false,
     val payPeriodEvaluation: PayPeriodEvaluation = PayPeriodCalculator.evaluate(
         period = PayPeriodIdentifier.current(),
         recordsByDate = emptyMap(),
@@ -201,6 +202,7 @@ class AttendanceViewModel(application: Application) : AndroidViewModel(applicati
         val halfDays = prefsStore.loadHalfDayDates()
         val targetPct = prefsStore.loadPayPeriodTargetPct()
         val cycleStartDay = prefsStore.loadPayPeriodCycleStartDay()
+        val threeHalfs = prefsStore.loadThreeHalfDaysEqualOneFull()
         val period = PayPeriodIdentifier.current(nowMs, cycleStartDay)
 
         val cachedCurrent = cache.load(ld.year, ld.monthValue)
@@ -214,7 +216,8 @@ class AttendanceViewModel(application: Application) : AndroidViewModel(applicati
             halfDays = halfDays,
             dayModes = dayModes,
             targetPct = targetPct,
-            nowMs = nowMs
+            nowMs = nowMs,
+            threeHalfDaysEqualOneFull = threeHalfs
         )
 
         _uiState.value = AttendanceUiState(
@@ -243,6 +246,7 @@ class AttendanceViewModel(application: Application) : AndroidViewModel(applicati
             halfDayDates = halfDays,
             payPeriodTargetPct = targetPct,
             payPeriodCycleStartDay = cycleStartDay,
+            threeHalfDaysEqualOneFull = threeHalfs,
             payPeriodEvaluation = evaluation,
             lastWidgetPushMillis = widgetStore.load()?.syncedAtMillis
         )
@@ -924,6 +928,29 @@ class AttendanceViewModel(application: Application) : AndroidViewModel(applicati
         syncWidgetsAndNotifications()
     }
 
+    fun setThreeHalfDaysEqualOneFull(enabled: Boolean) {
+        if (_uiState.value.threeHalfDaysEqualOneFull == enabled) return
+        prefsStore.saveThreeHalfDaysEqualOneFull(enabled)
+        _uiState.update { st ->
+            st.copy(
+                threeHalfDaysEqualOneFull = enabled,
+                payPeriodEvaluation = computePayPeriodEval(
+                    st.selectedPeriod,
+                    st.payPeriodRecordsByDate,
+                    st.holidays,
+                    st.plannedOverrides,
+                    st.thirdSatOverrides,
+                    st.halfDayDates,
+                    st.dayModeOverrides,
+                    st.payPeriodTargetPct,
+                    st.nowMillis,
+                    threeHalfDaysEqualOneFull = enabled
+                )
+            )
+        }
+        syncWidgetsAndNotifications()
+    }
+
     fun hasCachedBothPeriodMonths(): Boolean {
         val p = _uiState.value.selectedPeriod
         val (sy, sm) = p.startYearMonth
@@ -1310,7 +1337,8 @@ class AttendanceViewModel(application: Application) : AndroidViewModel(applicati
         halfDays: Set<String>,
         dayModes: Map<String, DayScheduleMode>,
         targetPct: Double,
-        nowMs: Long
+        nowMs: Long,
+        threeHalfDaysEqualOneFull: Boolean = _uiState.value.threeHalfDaysEqualOneFull
     ): PayPeriodEvaluation = PayPeriodCalculator.evaluate(
         period = period,
         recordsByDate = records,
@@ -1320,6 +1348,7 @@ class AttendanceViewModel(application: Application) : AndroidViewModel(applicati
         halfDayDates = halfDays,
         fullDaySaturdayDates = dayModes.filterValues { it == DayScheduleMode.FULL_DAY }.keys,
         targetPercentage = targetPct / 100.0,
+        threeHalfDaysEqualOneFull = threeHalfDaysEqualOneFull,
         referenceNowMillis = nowMs
     )
 

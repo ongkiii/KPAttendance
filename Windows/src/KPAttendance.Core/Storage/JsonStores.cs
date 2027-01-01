@@ -220,6 +220,7 @@ public sealed class PayPeriodConfigData
     public HashSet<string> HalfDayDates { get; set; } = new();
     public double TargetPercentage { get; set; } = 85.0;
     public int CycleStartDay { get; set; } = PayPeriodIdentifier.DefaultCycleStartDay;
+    public bool ThreeHalfDaysEqualOneFull { get; set; } = false;
 }
 
 public sealed class AppDataStore

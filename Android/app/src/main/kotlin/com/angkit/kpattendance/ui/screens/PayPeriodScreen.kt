@@ -121,7 +121,7 @@ fun PayPeriodScreen(
     }
 
     val eval = state.payPeriodEvaluation
-    val extraSim = simFullLeaves.toDouble() + simHalfLeaves * 0.5
+    val extraSim = simFullLeaves.toDouble() + simHalfLeaves * eval.halfDayLeaveUnitWeight
     val projectedEarned = maxOf(0.0, eval.projectedEarnedWeight - extraSim)
     val projectedPct = if (eval.totalScheduledWeight > 0.0) {
         (projectedEarned / eval.totalScheduledWeight) * 100.0
@@ -261,6 +261,7 @@ fun PayPeriodScreen(
                     remainingAfterSim = remainingAfterSim,
                     simFullLeaves = simFullLeaves,
                     simHalfLeaves = simHalfLeaves,
+                    threeHalfDaysEqualOneFull = state.threeHalfDaysEqualOneFull,
                     hasPlannedOverrides = state.plannedOverrides.isNotEmpty(),
                     onChangeFull = { simFullLeaves = (simFullLeaves + it).coerceIn(0, 25) },
                     onChangeHalf = { simHalfLeaves = (simHalfLeaves + it).coerceIn(0, 25) },
@@ -369,6 +370,7 @@ private fun AbsenceCalculatorCard(
     remainingAfterSim: Double,
     simFullLeaves: Int,
     simHalfLeaves: Int,
+    threeHalfDaysEqualOneFull: Boolean = false,
     hasPlannedOverrides: Boolean,
     onChangeFull: (Int) -> Unit,
     onChangeHalf: (Int) -> Unit,
@@ -425,7 +427,7 @@ private fun AbsenceCalculatorCard(
                 onIncrement = { onChangeFull(1) }
             )
             StepperRow(
-                label = "Simulate Half / Sat (0.5): $simHalfLeaves",
+                label = "Simulate Half / Sat (${if (threeHalfDaysEqualOneFull) "0.33" else "0.5"}): $simHalfLeaves",
                 canDecrement = simHalfLeaves > 0,
                 canIncrement = simHalfLeaves < 25,
                 onDecrement = { onChangeHalf(-1) },

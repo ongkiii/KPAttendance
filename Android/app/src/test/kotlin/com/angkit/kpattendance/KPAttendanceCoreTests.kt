@@ -14,6 +14,8 @@ import com.angkit.kpattendance.core.network.ESProException
 import com.angkit.kpattendance.core.network.KnowledgeProClient
 import com.angkit.kpattendance.core.network.KnowledgeProException
 import com.angkit.kpattendance.core.payperiod.HolidayCatalog
+import com.angkit.kpattendance.core.payperiod.HolidayEntry
+import com.angkit.kpattendance.core.payperiod.HolidayKind
 import com.angkit.kpattendance.core.payperiod.PayPeriodCalculator
 import com.angkit.kpattendance.core.payperiod.PayPeriodIdentifier
 import com.angkit.kpattendance.core.update.AppVersionUtils
@@ -744,5 +746,73 @@ class KPAttendanceCoreTests {
 
         assertEquals(1, PayPeriodIdentifier.sanitizeStartDay(0))
         assertEquals(28, PayPeriodIdentifier.sanitizeStartDay(31))
+    }
+
+    @Test
+    fun threeHalfDaysEqualOneFullRuleMatchesNcrDecScenario() {
+        val period = PayPeriodIdentifier(2026, 12, cycleStartDay = 28)
+        val refNow = makeIstMillis(2026, 12, 28, 10, 0, 0)
+        val holidays = HolidayCatalog.defaultEntries().associateBy { it.dateString }.toMutableMap()
+        for (d in listOf("23-12-2026", "24-12-2026", "26-12-2026")) {
+            holidays[d]?.let { holidays[d] = it.copy(isEnabled = true) }
+        }
+        holidays["14-12-2026"] = HolidayEntry("14-12-2026", "Portal Holiday", HolidayKind.CUSTOM, true)
+
+        val records = mutableMapOf<String, AttendanceDay>()
+        var cursor = period.startLocalDate
+        val end = period.endLocalDate
+        while (!cursor.isAfter(end)) {
+            val ms = IstTime.startOfDayMillis(cursor)
+            val ds = IstTime.formatDdMmYyyy(ms)
+            if (ds in setOf("14-12-2026", "23-12-2026", "24-12-2026", "25-12-2026", "26-12-2026")) {
+                cursor = cursor.plusDays(1)
+                continue
+            }
+            val isAbsent = ds == "01-12-2026" || ds == "02-12-2026" || ds == "05-12-2026"
+            records[ds] = AttendanceDay(
+                dateString = ds,
+                dateMillis = ms,
+                inTimeText = if (isAbsent) "Absent" else "09:00:00",
+                outTimeText = if (isAbsent) "Absent" else "16:30:00",
+                totalHoursText = if (isAbsent) "" else "07:30:00",
+                rawStatusText = if (isAbsent) "Absent" else "Present",
+                inMillis = null,
+                outMillis = null,
+                reportedDurationSeconds = if (isAbsent) null else 7.5 * 3600.0,
+                status = if (isAbsent) AttendanceStatus.Absent else AttendanceStatus.Present
+            )
+            cursor = cursor.plusDays(1)
+        }
+
+        val standardEval = PayPeriodCalculator.evaluate(
+            period = period,
+            recordsByDate = records,
+            holidaysByDate = holidays,
+            overridesByDate = emptyMap(),
+            halfDayDates = setOf("03-12-2026"),
+            fullDaySaturdayDates = setOf("19-12-2026"),
+            targetPercentage = 0.85,
+            threeHalfDaysEqualOneFull = false,
+            referenceNowMillis = refNow
+        )
+        assertEquals(18.5, standardEval.totalScheduledWeight, 1e-6)
+        assertEquals(3.0, standardEval.absenceUsedSoFarWeight, 1e-6)
+        assertFalse(standardEval.isProjectedSafe)
+
+        val threeHalfEval = PayPeriodCalculator.evaluate(
+            period = period,
+            recordsByDate = records,
+            holidaysByDate = holidays,
+            overridesByDate = emptyMap(),
+            halfDayDates = setOf("03-12-2026"),
+            fullDaySaturdayDates = setOf("19-12-2026"),
+            targetPercentage = 0.85,
+            threeHalfDaysEqualOneFull = true,
+            referenceNowMillis = refNow
+        )
+        assertEquals(18.5, threeHalfEval.totalScheduledWeight, 1e-6)
+        assertEquals(2.0 + 2.0 / 3.0, threeHalfEval.absenceUsedSoFarWeight, 1e-6)
+        assertTrue(threeHalfEval.isProjectedSafe)
+        assertEquals(1.0 / 3.0, threeHalfEval.halfDayLeaveUnitWeight, 1e-6)
     }
 }

@@ -180,6 +180,13 @@ class AppPreferencesStore(context: Context) {
         ).apply()
     }
 
+    fun loadThreeHalfDaysEqualOneFull(): Boolean =
+        prefs.getBoolean(KEY_THREE_HALFS_ONE_FULL, false)
+
+    fun saveThreeHalfDaysEqualOneFull(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_THREE_HALFS_ONE_FULL, enabled).apply()
+    }
+
     companion object {
         private const val PREFS_NAME = "kp_app_settings"
         private const val KEY_WEEKDAY_SEC = "kp.policy.weekdayTargetSeconds"
@@ -202,6 +209,7 @@ class AppPreferencesStore(context: Context) {
         private const val KEY_HALF_DAY_DATES = "kp.payperiod.halfDayDates.v1"
         private const val KEY_TARGET_PCT = "kp.payperiod.targetPct.v1"
         private const val KEY_CYCLE_START_DAY = "kp.payperiod.cycleStartDay.v1"
+        private const val KEY_THREE_HALFS_ONE_FULL = "kp.payperiod.threeHalfDaysEqualOneFull.v1"
     }
 }
 

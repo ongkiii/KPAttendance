@@ -251,13 +251,18 @@ public struct PayPeriodEvaluation: Equatable, Sendable {
     public let excludedSundays: Int
     public let excludedHolidays: Int
     public let excludedThirdSaturdays: Int
+    public let threeHalfDaysEqualOneFull: Bool
+
+    public var halfDayLeaveUnitWeight: Double {
+        threeHalfDaysEqualOneFull ? (1.0 / 3.0) : 0.5
+    }
 
     public var maxRemainingFullWeekdays: Int {
         Int(floor(remainingLeaveBudgetWeight + 1e-9))
     }
 
     public var maxRemainingHalfDays: Int {
-        Int(floor((remainingLeaveBudgetWeight / 0.5) + 1e-9))
+        Int(floor((remainingLeaveBudgetWeight / halfDayLeaveUnitWeight) + 1e-9))
     }
 
     public var isProjectedSafe: Bool {
@@ -276,6 +281,7 @@ public enum PayPeriodCalculator {
         halfDayDates: Set<String> = [],
         fullDaySaturdayDates: Set<String> = [],
         targetPercentage: Double = 0.85,
+        threeHalfDaysEqualOneFull: Bool = false,
         referenceNow: Date = Date(),
         calendar: Calendar = .ist
     ) -> PayPeriodEvaluation {
@@ -390,6 +396,8 @@ public enum PayPeriodCalculator {
         var excludedHolidays = 0
         var excludedThirdSats = 0
 
+        let halfLeaveUnitWeight = threeHalfDaysEqualOneFull ? (1.0 / 3.0) : 0.5
+
         for item in summaries {
             switch item.classification {
             case .sunday:
@@ -401,14 +409,26 @@ public enum PayPeriodCalculator {
             case .present(let earned, let full, _):
                 totalScheduled += full
                 elapsedScheduled += full
-                earnedSoFar += earned
+                let rawLoss = max(0, full - earned)
+                if threeHalfDaysEqualOneFull && abs(rawLoss - 0.5) < 1e-6 {
+                    earnedSoFar += max(0, full - halfLeaveUnitWeight)
+                } else {
+                    earnedSoFar += earned
+                }
             case .absent(_, let full):
                 totalScheduled += full
                 elapsedScheduled += full
+                if threeHalfDaysEqualOneFull && abs(full - 0.5) < 1e-6 {
+                    earnedSoFar += max(0, full - halfLeaveUnitWeight)
+                }
             case .upcomingWorkday(let weight, let plannedLeave):
                 totalScheduled += weight
                 upcomingScheduled += weight
-                plannedFutureLeave += plannedLeave
+                if threeHalfDaysEqualOneFull && abs(plannedLeave - 0.5) < 1e-6 {
+                    plannedFutureLeave += halfLeaveUnitWeight
+                } else {
+                    plannedFutureLeave += plannedLeave
+                }
             }
         }
 
@@ -439,7 +459,8 @@ public enum PayPeriodCalculator {
             projectedPercentage: projectedPct,
             excludedSundays: excludedSundays,
             excludedHolidays: excludedHolidays,
-            excludedThirdSaturdays: excludedThirdSats
+            excludedThirdSaturdays: excludedThirdSats,
+            threeHalfDaysEqualOneFull: threeHalfDaysEqualOneFull
         )
     }
 

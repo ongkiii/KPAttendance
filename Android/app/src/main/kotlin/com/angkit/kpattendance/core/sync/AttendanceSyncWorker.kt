@@ -111,6 +111,7 @@ class AttendanceSyncWorker(
                 thirdSatOverrides = prefs.loadThirdSatOverrides(),
                 halfDayDates = prefs.loadHalfDayDates(),
                 targetPercentage = prefs.loadPayPeriodTargetPct() / 100.0,
+                threeHalfDaysEqualOneFull = prefs.loadThreeHalfDaysEqualOneFull(),
                 referenceNowMillis = nowMillis
             )
 

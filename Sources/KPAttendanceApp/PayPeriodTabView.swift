@@ -27,7 +27,7 @@ struct PayPeriodTabView: View {
 
     var body: some View {
         let eval = payStore.evaluation
-        let extraSimWeight = Double(simFullLeaves) * 1.0 + Double(simHalfLeaves) * 0.5
+        let extraSimWeight = Double(simFullLeaves) * 1.0 + Double(simHalfLeaves) * eval.halfDayLeaveUnitWeight
 
         ScrollView {
             VStack(spacing: 18) {
@@ -330,7 +330,7 @@ struct PayPeriodTabView: View {
                 HStack(spacing: 14) {
                     Stepper("Full Leaves (1.0): \(simFullLeaves)", value: $simFullLeaves, in: 0...25)
                         .font(.caption.monospacedDigit())
-                    Stepper("Half / Sat (0.5): \(simHalfLeaves)", value: $simHalfLeaves, in: 0...25)
+                    Stepper("Half / Sat (\(payStore.threeHalfDaysEqualOneFull ? "0.33" : "0.5")): \(simHalfLeaves)", value: $simHalfLeaves, in: 0...25)
                         .font(.caption.monospacedDigit())
                 }
             }

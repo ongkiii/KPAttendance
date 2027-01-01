@@ -151,7 +151,8 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
             _payConfig.HalfDayDates,
             _payConfig.TargetPercentage / 100.0,
             initialNow,
-            BuildFullDaySaturdaySet());
+            BuildFullDaySaturdaySet(),
+            _payConfig.ThreeHalfDaysEqualOneFull);
 
         _trayHost.LeftClicked += () => ToggleFlyoutRequested?.Invoke();
         _trayHost.OpenDashboardRequested += () => OpenDashboardRequested?.Invoke();
@@ -1047,6 +1048,17 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
     public IReadOnlyList<int> PayCycleDayOptions { get; } = Enumerable.Range(1, 28).ToArray();
     public string PayCycleRangeDisplay => PayPeriodIdentifier.FormatCycleRange(PayCycleStartDay);
     public string PayCycleSettingsSummary => $"Active cycle: {PayCycleRangeDisplay} ({PayPeriodTitle}). Changes update Pay Period and Widgets immediately.";
+    public bool ThreeHalfDaysEqualOneFull
+    {
+        get => _payConfig.ThreeHalfDaysEqualOneFull;
+        set
+        {
+            if (_payConfig.ThreeHalfDaysEqualOneFull == value) return;
+            _payConfig.ThreeHalfDaysEqualOneFull = value;
+            SavePayConfigAndRecompute();
+            OnPropertyChanged(nameof(ThreeHalfDaysEqualOneFull));
+        }
+    }
     public bool IsCycle28 => PayCycleStartDay == 28;
     public bool IsCycle21 => PayCycleStartDay == 21;
     public bool IsCycle1 => PayCycleStartDay == 1;
@@ -1115,7 +1127,7 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
         set => SetField(ref _newHolidayName, value);
     }
 
-    private double ExtraSimWeight => _simFullLeaves * 1.0 + _simHalfLeaves * 0.5;
+    private double ExtraSimWeight => _simFullLeaves * 1.0 + _simHalfLeaves * (_payConfig.ThreeHalfDaysEqualOneFull ? (1.0 / 3.0) : 0.5);
     private double? ProjectedAfterSimPct => _payEvaluation.TotalScheduledWeight > 0
         ? (Math.Max(0, _payEvaluation.ProjectedEarnedWeight - ExtraSimWeight) / _payEvaluation.TotalScheduledWeight) * 100.0
         : null;
@@ -2033,7 +2045,8 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
             _payConfig.HalfDayDates,
             _payConfig.TargetPercentage / 100.0,
             _now,
-            BuildFullDaySaturdaySet());
+            BuildFullDaySaturdaySet(),
+            _payConfig.ThreeHalfDaysEqualOneFull);
         RebuildPayPeriodLists();
         NotifyPayPeriodComputed();
     }

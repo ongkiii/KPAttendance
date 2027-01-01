@@ -225,13 +225,17 @@ data class PayPeriodEvaluation(
     val projectedPercentage: Double?,
     val excludedSundays: Int,
     val excludedHolidays: Int,
-    val excludedThirdSaturdays: Int
+    val excludedThirdSaturdays: Int,
+    val threeHalfDaysEqualOneFull: Boolean = false
 ) {
+    val halfDayLeaveUnitWeight: Double
+        get() = if (threeHalfDaysEqualOneFull) 1.0 / 3.0 else 0.5
+
     val maxRemainingFullWeekdays: Int
         get() = floor(remainingLeaveBudgetWeight + 1e-9).toInt()
 
     val maxRemainingHalfDays: Int
-        get() = floor((remainingLeaveBudgetWeight / 0.5) + 1e-9).toInt()
+        get() = floor((remainingLeaveBudgetWeight / halfDayLeaveUnitWeight) + 1e-9).toInt()
 
     val isProjectedSafe: Boolean
         get() = projectedPercentage == null || (projectedPercentage + 1e-6 >= targetPercentage * 100.0)
@@ -247,6 +251,7 @@ object PayPeriodCalculator {
         halfDayDates: Set<String> = emptySet(),
         fullDaySaturdayDates: Set<String> = emptySet(),
         targetPercentage: Double = 0.85,
+        threeHalfDaysEqualOneFull: Boolean = false,
         referenceNowMillis: Long = IstTime.nowMillis()
     ): PayPeriodEvaluation {
         val todayDate = IstTime.localDate(referenceNowMillis)
@@ -373,6 +378,8 @@ object PayPeriodCalculator {
         var excludedHolidays = 0
         var excludedThirdSats = 0
 
+        val halfLeaveUnitWeight = if (threeHalfDaysEqualOneFull) 1.0 / 3.0 else 0.5
+
         for (item in summaries) {
             when (val c = item.classification) {
                 PayPeriodDayClassification.Sunday -> excludedSundays++
@@ -381,16 +388,28 @@ object PayPeriodCalculator {
                 is PayPeriodDayClassification.Present -> {
                     totalScheduled += c.fullWeight
                     elapsedScheduled += c.fullWeight
-                    earnedSoFar += c.earnedWeight
+                    val rawLoss = maxOf(0.0, c.fullWeight - c.earnedWeight)
+                    earnedSoFar += if (threeHalfDaysEqualOneFull && kotlin.math.abs(rawLoss - 0.5) < 1e-6) {
+                        maxOf(0.0, c.fullWeight - halfLeaveUnitWeight)
+                    } else {
+                        c.earnedWeight
+                    }
                 }
                 is PayPeriodDayClassification.Absent -> {
                     totalScheduled += c.fullWeight
                     elapsedScheduled += c.fullWeight
+                    if (threeHalfDaysEqualOneFull && kotlin.math.abs(c.fullWeight - 0.5) < 1e-6) {
+                        earnedSoFar += maxOf(0.0, c.fullWeight - halfLeaveUnitWeight)
+                    }
                 }
                 is PayPeriodDayClassification.UpcomingWorkday -> {
                     totalScheduled += c.weight
                     upcomingScheduled += c.weight
-                    plannedFutureLeave += c.plannedLeave
+                    plannedFutureLeave += if (threeHalfDaysEqualOneFull && kotlin.math.abs(c.plannedLeave - 0.5) < 1e-6) {
+                        halfLeaveUnitWeight
+                    } else {
+                        c.plannedLeave
+                    }
                 }
             }
         }
@@ -422,7 +441,8 @@ object PayPeriodCalculator {
             projectedPercentage = projectedPct,
             excludedSundays = excludedSundays,
             excludedHolidays = excludedHolidays,
-            excludedThirdSaturdays = excludedThirdSats
+            excludedThirdSaturdays = excludedThirdSats,
+            threeHalfDaysEqualOneFull = threeHalfDaysEqualOneFull
         )
     }
 

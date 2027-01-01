@@ -76,6 +76,7 @@ fun SettingsScreen(
     state: AttendanceUiState,
     onUpdatePolicy: ((SchedulePolicy) -> SchedulePolicy) -> Unit,
     onSetPayPeriodCycleStartDay: (Int) -> Unit = {},
+    onSetThreeHalfDaysEqualOneFull: (Boolean) -> Unit = {},
     onSetReleaseSessionAfterSync: (Boolean) -> Unit,
     onSetNotificationsEnabled: (Boolean) -> Unit,
     onSetLiveShiftNotificationEnabled: (Boolean) -> Unit,
@@ -305,6 +306,13 @@ fun SettingsScreen(
                     text = "Active cycle: ${state.selectedPeriod.cycleRangeDisplay} (${state.selectedPeriod.displayTitle}). Use 28th → 27th for Christ NCR or 21st → 20th for Bangalore (BGR).",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                HorizontalDivider()
+                SwitchSettingRow(
+                    title = "Count 3 half-days as 1 full day",
+                    subtitle = "Each half-day or working Saturday leave counts as 1/3 (0.33) of a full day instead of 0.5 (2 half-days ≈ 0.67).",
+                    checked = state.threeHalfDaysEqualOneFull,
+                    onCheckedChange = onSetThreeHalfDaysEqualOneFull
                 )
             }
 

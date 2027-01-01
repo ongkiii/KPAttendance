@@ -17,6 +17,7 @@ public final class PayPeriodStore {
         didSet { persistConfig() }
     }
     public private(set) var cycleStartDay: Int = PayPeriodIdentifier.defaultCycleStartDay
+    public private(set) var threeHalfDaysEqualOneFull: Bool = false
 
     public private(set) var isSyncing: Bool = false
     public private(set) var lastSyncedAt: Date?
@@ -41,6 +42,7 @@ public final class PayPeriodStore {
         static let dayModeOverrides = "kp.policy.dayModeOverrides"
         static let targetPct = "kp.payperiod.targetPct.v1"
         static let cycleStartDay = "kp.payperiod.cycleStartDay.v1"
+        static let threeHalfDaysEqualOneFull = "kp.payperiod.threeHalfDaysEqualOneFull.v1"
     }
 
     public init() {
@@ -62,6 +64,7 @@ public final class PayPeriodStore {
             halfDayDates: halfDayDates,
             fullDaySaturdayDates: fullDaySaturdayDates,
             targetPercentage: targetPercentage / 100.0,
+            threeHalfDaysEqualOneFull: threeHalfDaysEqualOneFull,
             referenceNow: Date()
         )
     }
@@ -94,6 +97,12 @@ public final class PayPeriodStore {
         selectedPeriod = PayPeriodIdentifier.current(cycleStartDay: safeDay)
         persistConfig()
         loadCachedSnapshotsForPeriod()
+    }
+
+    public func setThreeHalfDaysEqualOneFull(_ enabled: Bool) {
+        guard threeHalfDaysEqualOneFull != enabled else { return }
+        threeHalfDaysEqualOneFull = enabled
+        persistConfig()
     }
 
     public var hasCachedBothMonths: Bool {
@@ -436,6 +445,7 @@ public final class PayPeriodStore {
         if let savedDay = defaults.object(forKey: Keys.cycleStartDay) as? Int {
             cycleStartDay = PayPeriodIdentifier.sanitizeStartDay(savedDay)
         }
+        threeHalfDaysEqualOneFull = defaults.bool(forKey: Keys.threeHalfDaysEqualOneFull)
     }
 
     private func persistConfig() {
@@ -453,5 +463,6 @@ public final class PayPeriodStore {
         }
         defaults.set(targetPercentage, forKey: Keys.targetPct)
         defaults.set(cycleStartDay, forKey: Keys.cycleStartDay)
+        defaults.set(threeHalfDaysEqualOneFull, forKey: Keys.threeHalfDaysEqualOneFull)
     }
 }

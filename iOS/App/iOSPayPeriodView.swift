@@ -13,7 +13,7 @@ struct iOSPayPeriodView: View {
 
     var body: some View {
         let eval = payStore.evaluation
-        let extraSim = Double(simFullLeaves) + Double(simHalfLeaves) * 0.5
+        let extraSim = Double(simFullLeaves) + Double(simHalfLeaves) * eval.halfDayLeaveUnitWeight
         let projectedEarned = max(0, eval.projectedEarnedWeight - extraSim)
         let projectedPct = eval.totalScheduledWeight > 0 ? (projectedEarned / eval.totalScheduledWeight) * 100.0 : nil
         let remainingAfterSim = eval.remainingLeaveBudgetWeight - eval.plannedFutureLeaveWeight - extraSim
@@ -306,7 +306,7 @@ struct iOSPayPeriodView: View {
 
             Stepper("Simulate Full Leaves (1.0): \(simFullLeaves)", value: $simFullLeaves, in: 0...25)
                 .font(.caption.monospacedDigit())
-            Stepper("Simulate Half / Sat (0.5): \(simHalfLeaves)", value: $simHalfLeaves, in: 0...25)
+            Stepper("Simulate Half / Sat (\(payStore.threeHalfDaysEqualOneFull ? "0.33" : "0.5")): \(simHalfLeaves)", value: $simHalfLeaves, in: 0...25)
                 .font(.caption.monospacedDigit())
         }
         .padding(14)

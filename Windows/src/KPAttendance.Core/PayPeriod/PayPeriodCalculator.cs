@@ -207,10 +207,12 @@ public sealed record PayPeriodEvaluation(
     double? ProjectedPercentage,
     int ExcludedSundays,
     int ExcludedHolidays,
-    int ExcludedThirdSaturdays)
+    int ExcludedThirdSaturdays,
+    bool ThreeHalfDaysEqualOneFull = false)
 {
+    public double HalfDayLeaveUnitWeight => ThreeHalfDaysEqualOneFull ? (1.0 / 3.0) : 0.5;
     public int MaxRemainingFullWeekdays => (int)Math.Floor(RemainingLeaveBudgetWeight + 1e-9);
-    public int MaxRemainingHalfDays => (int)Math.Floor((RemainingLeaveBudgetWeight / 0.5) + 1e-9);
+    public int MaxRemainingHalfDays => (int)Math.Floor((RemainingLeaveBudgetWeight / HalfDayLeaveUnitWeight) + 1e-9);
     public bool IsProjectedSafe => ProjectedPercentage is null || ProjectedPercentage.Value + 1e-6 >= TargetPercentage * 100.0;
 }
 
@@ -225,7 +227,8 @@ public static class PayPeriodCalculator
         IReadOnlySet<string>? halfDayDates = null,
         double targetPercentage = 0.85,
         DateTimeOffset? referenceNow = null,
-        IReadOnlySet<string>? fullDaySaturdayDates = null)
+        IReadOnlySet<string>? fullDaySaturdayDates = null,
+        bool threeHalfDaysEqualOneFull = false)
     {
         thirdSatOverrides ??= new Dictionary<string, bool>();
         halfDayDates ??= new HashSet<string>();
@@ -356,6 +359,8 @@ public static class PayPeriodCalculator
         int excludedHolidays = 0;
         int excludedThirdSats = 0;
 
+        var halfLeaveUnitWeight = threeHalfDaysEqualOneFull ? (1.0 / 3.0) : 0.5;
+
         foreach (var item in summaries)
         {
             switch (item.Classification.Kind)
@@ -372,16 +377,25 @@ public static class PayPeriodCalculator
                 case PayPeriodDayClassificationKind.Present:
                     totalScheduled += item.Classification.FullWeight;
                     elapsedScheduled += item.Classification.FullWeight;
-                    earnedSoFar += item.Classification.EarnedWeight;
+                    var rawLoss = Math.Max(0, item.Classification.FullWeight - item.Classification.EarnedWeight);
+                    earnedSoFar += threeHalfDaysEqualOneFull && Math.Abs(rawLoss - 0.5) < 1e-6
+                        ? Math.Max(0, item.Classification.FullWeight - halfLeaveUnitWeight)
+                        : item.Classification.EarnedWeight;
                     break;
                 case PayPeriodDayClassificationKind.Absent:
                     totalScheduled += item.Classification.FullWeight;
                     elapsedScheduled += item.Classification.FullWeight;
+                    if (threeHalfDaysEqualOneFull && Math.Abs(item.Classification.FullWeight - 0.5) < 1e-6)
+                    {
+                        earnedSoFar += Math.Max(0, item.Classification.FullWeight - halfLeaveUnitWeight);
+                    }
                     break;
                 case PayPeriodDayClassificationKind.UpcomingWorkday:
                     totalScheduled += item.Classification.UpcomingWeight;
                     upcomingScheduled += item.Classification.UpcomingWeight;
-                    plannedFutureLeave += item.Classification.PlannedLeave;
+                    plannedFutureLeave += threeHalfDaysEqualOneFull && Math.Abs(item.Classification.PlannedLeave - 0.5) < 1e-6
+                        ? halfLeaveUnitWeight
+                        : item.Classification.PlannedLeave;
                     break;
             }
         }
@@ -413,7 +427,8 @@ public static class PayPeriodCalculator
             ProjectedPercentage: projectedPct,
             ExcludedSundays: excludedSundays,
             ExcludedHolidays: excludedHolidays,
-            ExcludedThirdSaturdays: excludedThirdSats);
+            ExcludedThirdSaturdays: excludedThirdSats,
+            ThreeHalfDaysEqualOneFull: threeHalfDaysEqualOneFull);
     }
 
     private static PayPeriodDayClassification ClassifyWorkday(

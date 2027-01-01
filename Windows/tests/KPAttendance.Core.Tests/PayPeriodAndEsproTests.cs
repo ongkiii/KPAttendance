@@ -380,4 +380,70 @@ public sealed class PayPeriodAndEsproTests
         Assert.Equal(28, PayPeriodIdentifier.SanitizeStartDay(31));
         Assert.Equal(28, new PayPeriodConfigData().CycleStartDay);
     }
+
+    [Fact]
+    public void ThreeHalfDaysEqualOneFull_MatchesNcrDecScenario()
+    {
+        var period = new PayPeriodIdentifier(2026, 12, 28);
+        var refNow = IstTime.MakeIst(2026, 12, 28, 10, 0, 0);
+        var holidays = HolidayCatalog.DefaultEntries().ToDictionary(h => h.DateString, StringComparer.Ordinal);
+        foreach (var d in new[] { "23-12-2026", "24-12-2026", "26-12-2026" })
+        {
+            if (holidays.TryGetValue(d, out var h)) holidays[d] = h with { IsEnabled = true };
+        }
+        holidays["14-12-2026"] = new HolidayEntry("14-12-2026", "Portal Holiday", HolidayKind.Custom, true);
+
+        var records = new Dictionary<string, AttendanceDay>();
+        var cursor = period.StartDate;
+        while (cursor <= period.EndDate)
+        {
+            var ds = TimeFormatting.DdMmYyyy(cursor);
+            if (ds is "14-12-2026" or "23-12-2026" or "24-12-2026" or "25-12-2026" or "26-12-2026")
+            {
+                var hIst = IstTime.ToIst(cursor);
+                var hNext = IstTime.MakeIst(hIst.Year, hIst.Month, hIst.Day).AddDays(1);
+                var hNextIst = IstTime.ToIst(hNext);
+                cursor = IstTime.MakeIst(hNextIst.Year, hNextIst.Month, hNextIst.Day);
+                continue;
+            }
+            var isAbsent = ds is "01-12-2026" or "02-12-2026" or "05-12-2026";
+            records[ds] = new AttendanceDay(
+                ds, cursor,
+                isAbsent ? "Absent" : "09:00:00",
+                isAbsent ? "Absent" : "16:30:00",
+                isAbsent ? "" : "07:30:00",
+                isAbsent ? "Absent" : "Present",
+                null, null,
+                isAbsent ? null : 7.5 * 3600,
+                null,
+                isAbsent ? AttendanceStatus.Absent : AttendanceStatus.Present);
+            var ist = IstTime.ToIst(cursor);
+            var next = IstTime.MakeIst(ist.Year, ist.Month, ist.Day).AddDays(1);
+            var nextIst = IstTime.ToIst(next);
+            cursor = IstTime.MakeIst(nextIst.Year, nextIst.Month, nextIst.Day);
+        }
+
+        var standardEval = PayPeriodCalculator.Evaluate(
+            period, records, holidays, new Dictionary<string, PlannedDayOverride>(),
+            halfDayDates: new HashSet<string> { "03-12-2026" },
+            targetPercentage: 0.85,
+            referenceNow: refNow,
+            fullDaySaturdayDates: new HashSet<string> { "19-12-2026" },
+            threeHalfDaysEqualOneFull: false);
+        Assert.Equal(18.5, standardEval.TotalScheduledWeight, 6);
+        Assert.Equal(3.0, standardEval.AbsenceUsedSoFarWeight, 6);
+        Assert.False(standardEval.IsProjectedSafe);
+
+        var threeHalfEval = PayPeriodCalculator.Evaluate(
+            period, records, holidays, new Dictionary<string, PlannedDayOverride>(),
+            halfDayDates: new HashSet<string> { "03-12-2026" },
+            targetPercentage: 0.85,
+            referenceNow: refNow,
+            fullDaySaturdayDates: new HashSet<string> { "19-12-2026" },
+            threeHalfDaysEqualOneFull: true);
+        Assert.Equal(18.5, threeHalfEval.TotalScheduledWeight, 6);
+        Assert.Equal(2.0 + (2.0 / 3.0), threeHalfEval.AbsenceUsedSoFarWeight, 6);
+        Assert.True(threeHalfEval.IsProjectedSafe);
+        Assert.Equal(1.0 / 3.0, threeHalfEval.HalfDayLeaveUnitWeight, 6);
+    }
 }

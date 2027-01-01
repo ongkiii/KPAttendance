@@ -125,6 +125,20 @@ struct iOSSettingsView: View {
                     Text("Active cycle: \(payStore.selectedPeriod.cycleRangeDisplay) (\(payStore.selectedPeriod.displayTitle)). Use 28th → 27th for Christ NCR or 21st → 20th for Bangalore (BGR).")
                         .font(.caption)
                         .foregroundStyle(.secondary)
+
+                    Toggle(
+                        "Count 3 half-days as 1 full day",
+                        isOn: Binding(
+                            get: { payStore.threeHalfDaysEqualOneFull },
+                            set: { enabled in
+                                payStore.setThreeHalfDaysEqualOneFull(enabled)
+                                store.publishWidgetSnapshot(payPeriodEvaluation: payStore.evaluation)
+                            }
+                        )
+                    )
+                    Text("Each half-day or working Saturday leave counts as 1/3 (0.33) of a full day instead of 0.5 (2 half-days ≈ 0.67, 3 half-days = 1.0).")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
                 }
 
                 Section("Portal Sync & Notifications") {

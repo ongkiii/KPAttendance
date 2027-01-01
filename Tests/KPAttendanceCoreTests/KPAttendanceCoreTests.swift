@@ -962,4 +962,73 @@ struct KPAttendanceCoreTests {
         let decoded = try JSONDecoder().decode(PayPeriodIdentifier.self, from: legacyJSON)
         #expect(decoded == PayPeriodIdentifier(endYear: 2026, endMonth: 12, cycleStartDay: 28))
     }
+
+    @Test("Three half-days equal one full day option matches 18.5-day NCR Dec 2026 scenario")
+    func threeHalfDaysEqualOneFullRule() {
+        let period = PayPeriodIdentifier(endYear: 2026, endMonth: 12, cycleStartDay: 28)
+        let refNow = makeISTDate(year: 2026, month: 12, day: 28, hour: 10, minute: 0, second: 0)
+        var holidays = Dictionary(uniqueKeysWithValues: HolidayCatalog.defaultEntries().map { ($0.dateString, $0) })
+        for d in ["23-12-2026", "24-12-2026", "26-12-2026"] {
+            if var h = holidays[d] { h.isEnabled = true; holidays[d] = h }
+        }
+        holidays["14-12-2026"] = HolidayEntry(dateString: "14-12-2026", name: "Portal Holiday", kind: .custom, isEnabled: true)
+
+        var records: [String: AttendanceDay] = [:]
+        var cursor = period.startDate
+        let end = period.endDate
+        while cursor <= end {
+            let ds = HolidayCatalog.dateFormatter.string(from: cursor)
+            if ["14-12-2026", "23-12-2026", "24-12-2026", "25-12-2026", "26-12-2026"].contains(ds) {
+                cursor = Calendar.ist.date(byAdding: .day, value: 1, to: cursor)!
+                continue
+            }
+            let isAbsent = (ds == "01-12-2026" || ds == "02-12-2026" || ds == "05-12-2026") // 2 full + 1 Sat
+            let status: AttendanceStatus = isAbsent ? .absent : .present
+            records[ds] = AttendanceDay(
+                dateString: ds,
+                date: cursor,
+                inTimeText: isAbsent ? "Absent" : "09:00:00",
+                outTimeText: isAbsent ? "Absent" : "16:30:00",
+                totalHoursText: isAbsent ? "" : "07:30:00",
+                rawStatusText: isAbsent ? "Absent" : "Present",
+                inDate: nil,
+                outDate: nil,
+                reportedDuration: isAbsent ? nil : 7.5 * 3600,
+                status: status
+            )
+            cursor = Calendar.ist.date(byAdding: .day, value: 1, to: cursor)!
+        }
+
+        let standardEval = PayPeriodCalculator.evaluate(
+            period: period,
+            recordsByDate: records,
+            holidaysByDate: holidays,
+            overridesByDate: [:],
+            halfDayDates: ["03-12-2026"],
+            fullDaySaturdayDates: ["19-12-2026"],
+            targetPercentage: 0.85,
+            threeHalfDaysEqualOneFull: false,
+            referenceNow: refNow
+        )
+        #expect(abs(standardEval.totalScheduledWeight - 18.5) < 1e-6)
+        #expect(abs(standardEval.absenceUsedSoFarWeight - 3.0) < 1e-6)
+        #expect(!standardEval.isProjectedSafe)
+
+        let threeHalfEval = PayPeriodCalculator.evaluate(
+            period: period,
+            recordsByDate: records,
+            holidaysByDate: holidays,
+            overridesByDate: [:],
+            halfDayDates: ["03-12-2026"],
+            fullDaySaturdayDates: ["19-12-2026"],
+            targetPercentage: 0.85,
+            threeHalfDaysEqualOneFull: true,
+            referenceNow: refNow
+        )
+        #expect(abs(threeHalfEval.totalScheduledWeight - 18.5) < 1e-6)
+        #expect(abs(threeHalfEval.absenceUsedSoFarWeight - (2.0 + 2.0 / 3.0)) < 1e-6)
+        #expect(threeHalfEval.isProjectedSafe)
+        #expect(abs((threeHalfEval.projectedPercentage ?? 0) - ((18.5 - (2.0 + 2.0 / 3.0)) / 18.5 * 100.0)) < 1e-4)
+        #expect(abs(threeHalfEval.halfDayLeaveUnitWeight - (1.0 / 3.0)) < 1e-6)
+    }
 }
