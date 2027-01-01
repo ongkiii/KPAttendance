@@ -9,7 +9,7 @@ struct ESProWebSignInSheet: View {
 
     @State private var isLoading = true
     @State private var captured = false
-    @State private var statusText = "Sign in on ESPro (complete reCAPTCHA if shown). Session tokens are stored only in your Keychain as a secondary fallback."
+    @State private var statusText = "Sign in on ESPro (complete reCAPTCHA if shown). Session tokens are stored encrypted locally as a secondary fallback."
 
     var body: some View {
         VStack(spacing: 0) {

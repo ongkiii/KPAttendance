@@ -216,7 +216,7 @@ struct SettingsView: View {
                             Task { await store.endPortalSession() }
                         }
                         Spacer()
-                        Button("Sign Out & Clear Keychain", role: .destructive) {
+                        Button("Sign Out & Clear Saved Login", role: .destructive) {
                             Task { await store.signOut() }
                         }
                     }
@@ -248,7 +248,7 @@ struct SettingsView: View {
                     }
                 }
 
-                Text("Strictly secondary: KnowledgePro always runs first and overwrites backup data whenever reachable. Uses Keychain-stored session tokens after interactive sign-in.")
+                Text("Strictly secondary: KnowledgePro always runs first and overwrites backup data whenever reachable. Uses encrypted local session tokens after interactive sign-in.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
 

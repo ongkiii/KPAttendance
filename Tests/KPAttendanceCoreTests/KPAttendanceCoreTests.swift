@@ -1033,4 +1033,36 @@ struct KPAttendanceCoreTests {
         #expect(abs(actualPct - expectedPct) < 1e-4)
         #expect(abs(threeHalfEval.halfDayLeaveUnitWeight - (1.0 / 3.0)) < 1e-6)
     }
+
+    #if os(macOS)
+    @Test("macOS credential store persists AES-GCM encrypted data without Keychain prompts")
+    func macOSEncryptedCredentialStore() throws {
+        let tempDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("kp-cred-test-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let storeA = KeychainStore(service: "com.angkit.KPAttendance.test", storageDirectory: tempDir)
+        let creds = PortalCredentials(username: "demo.user", password: "SuperSecretPassword!")
+        let espro = ESProSession(token: "tok.123", refreshToken: "ref.456", campusIds: "2", loginId: "demo")
+
+        try storeA.save(creds)
+        try storeA.saveESProSession(espro)
+
+        let vaultData = try Data(contentsOf: tempDir.appendingPathComponent("credentials.enc"))
+        #expect(vaultData.range(of: Data("SuperSecretPassword!".utf8)) == nil)
+        #expect(vaultData.range(of: Data("tok.123".utf8)) == nil)
+
+        let storeB = KeychainStore(service: "com.angkit.KPAttendance.test", storageDirectory: tempDir)
+        #expect(try storeB.load() == creds)
+        #expect(try storeB.loadESProSession() == espro)
+
+        try storeB.clear()
+        #expect(try storeA.load() == nil)
+        #expect(try storeA.loadESProSession() == espro)
+
+        try storeB.clearESProSession()
+        #expect(try storeA.loadESProSession() == nil)
+        #expect(!FileManager.default.fileExists(atPath: tempDir.appendingPathComponent("credentials.enc").path))
+    }
+    #endif
 }

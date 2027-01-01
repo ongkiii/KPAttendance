@@ -131,7 +131,7 @@ struct SignInView: View {
                 .frame(maxWidth: 380)
 
                 VStack(spacing: 4) {
-                    Label("Credentials are stored locally in your macOS Keychain.", systemImage: "lock.shield")
+                    Label("Credentials are stored encrypted locally (no Keychain prompt).", systemImage: "lock.shield")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                     Text("Weekday target: \(TimeFormatting.hoursMinutes(store.policy.weekdayTargetSeconds))  •  Saturday target: \(TimeFormatting.hoursMinutes(store.policy.saturdayTargetSeconds))")
