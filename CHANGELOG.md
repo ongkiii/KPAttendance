@@ -3,6 +3,11 @@
 All notable changes to **KP Attendance** (macOS & iOS) are documented here.
 Every push to `main` automatically updates GitHub Releases and builds synchronized artifacts for all three platforms (`KPAttendance-v<version>-macOS.zip`, `KPAttendance-v<version>-unsigned.ipa`, and `KPAttendance-v<version>.apk`).
 
+## [v1.1.18] - 2027-01-01
+
+### Changes
+- feat(pay-period): add optional '3 half-days = 1 full day' rule in Settings (a5cb310)
+
 ## [v1.1.17] - 2026-12-20
 
 ### Changes
