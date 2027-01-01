@@ -1028,7 +1028,9 @@ struct KPAttendanceCoreTests {
         #expect(abs(threeHalfEval.totalScheduledWeight - 18.5) < 1e-6)
         #expect(abs(threeHalfEval.absenceUsedSoFarWeight - (2.0 + 2.0 / 3.0)) < 1e-6)
         #expect(threeHalfEval.isProjectedSafe)
-        #expect(abs((threeHalfEval.projectedPercentage ?? 0) - ((18.5 - (2.0 + 2.0 / 3.0)) / 18.5 * 100.0)) < 1e-4)
+        let expectedPct: Double = (18.5 - (2.0 + 2.0 / 3.0)) / 18.5 * 100.0
+        let actualPct: Double = threeHalfEval.projectedPercentage ?? 0
+        #expect(abs(actualPct - expectedPct) < 1e-4)
         #expect(abs(threeHalfEval.halfDayLeaveUnitWeight - (1.0 / 3.0)) < 1e-6)
     }
 }
