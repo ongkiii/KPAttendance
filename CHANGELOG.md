@@ -3,6 +3,11 @@
 All notable changes to **KP Attendance** (macOS & iOS) are documented here.
 Every push to `main` automatically updates GitHub Releases and builds synchronized artifacts for all three platforms (`KPAttendance-v<version>-macOS.zip`, `KPAttendance-v<version>-unsigned.ipa`, and `KPAttendance-v<version>.apk`).
 
+## [v1.1.19] - 2027-01-01
+
+### Changes
+- fix(macos): replace login Keychain with AES-GCM encrypted local vault to stop update prompts (1b3827b)
+
 ## [v1.1.18] - 2027-01-01
 
 ### Changes
